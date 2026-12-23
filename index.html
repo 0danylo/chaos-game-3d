@@ -481,7 +481,8 @@ function viewLists(m, vx, vy, vz, allowed) {
 }
 
 // Fills `out` with up to `want` points in the zoomed view, as x, y, z across the view's box
-// in eye coordinates. Returns how many it made; fewer means it found almost nothing in view.
+// (eye coordinates measured from the view's middle line, see viewFrame). Returns how many it
+// made; fewer means it found almost nothing in view.
 function viewFill(m, lists) {
   const f = 1 / m.jump, next = seedRng(m.seed), allowed = allowedAfter(m), V = m.V;
   const vx = new Float64Array(V), vy = new Float64Array(V), vz = new Float64Array(V);
@@ -514,10 +515,11 @@ function viewFill(m, lists) {
       // keep points in the view and a thin margin around it
       const lim = -ez * edge;
       if (Math.abs(zt * ex - w.px * ez) > lim || Math.abs(zt * ey - w.py * ez) > lim) continue;
-      if (ex < b.x0 || ex > b.x1 || ey < b.y0 || ey > b.y1 || ez < b.z0 || ez > b.z1) continue;
+      const bx = ex - b.hx * ez, by = ey - b.hy * ez;
+      if (bx < b.x0 || bx > b.x1 || by < b.y0 || by > b.y1 || ez < b.z0 || ez > b.z1) continue;
       const o = got * 4;
-      out[o] = (ex - b.x0) * kx + 0.5;
-      out[o + 1] = (ey - b.y0) * ky + 0.5;
+      out[o] = (bx - b.x0) * kx + 0.5;
+      out[o + 1] = (by - b.y0) * ky + 0.5;
       out[o + 2] = (ez - b.z0) * kz + 0.5;
       out[o + 3] = llast[k];
       got++;
@@ -840,13 +842,17 @@ const WHOLE = new Float64Array([2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, -1, -1, -1, 
 // Points of a zoomed view are stored from 0 to 1 across the box around the view (in eye
 // coordinates, from the near side of the shape to the far side), which keeps them precise
 // however far it zooms. Returns that box and the matrix from it back to the shape.
+// The box follows the slant of the view: x and y are measured from the view's middle line,
+// x - hx z and y - hy z in eye coordinates. A view moved off center then still gets the whole
+// 16-bit range across about its own width (a straight box around it grows by the move times
+// the shape's depth, which at x2000 left only a few hundred steps across the view).
 function viewFrame(c, radius) {
   const { mv, d, t } = matrices(radius, c);
-  const e0 = d - radius, e1 = d + radius, k = c.zoom * t;
-  const xs = [], ys = [];
-  for (const e of [e0, e1]) for (const s of [-1, 1]) { xs.push(e * (s - c.px) / k); ys.push(e * (s - c.py) / k); }
-  const box = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), z0: -e1, z1: -e0 };
-  const B = new Float64Array([box.x1 - box.x0, 0, 0, 0, 0, box.y1 - box.y0, 0, 0, 0, 0, box.z1 - box.z0, 0, box.x0, box.y0, box.z0, 1]);
+  const e0 = d - radius, e1 = d + radius, k = c.zoom * t, a = 1.05 * e1 / k;
+  const box = { x0: -a, x1: a, y0: -a, y1: a, z0: -e1, z1: -e0, hx: c.px / k, hy: c.py / k };
+  const sx = box.x1 - box.x0, sy = box.y1 - box.y0, sz = box.z1 - box.z0;
+  const B = new Float64Array([sx, 0, 0, 0, 0, sy, 0, 0, box.hx * sz, box.hy * sz, sz, 0,
+    box.x0 + box.hx * box.z0, box.y0 + box.hy * box.z0, box.z0, 1]);
   return { box, mv, d, t, model: mul(rigidInverse(mv), B) };
 }
 

@@ -49,7 +49,11 @@ after the next L moves is `r^L * q + c_w`, where `q` is the point now, `r = 1 - 
 `c_w` depends only on the list `w` of those L picks. The page lists the small copies of the shape
 whose bounding spheres reach into the view (a cone through the whole depth of the shape), and
 each step of the game moves its point into one of them, picked with the chance the rule gives it.
-Points of a view are stored across a box around it, so they stay precise at any zoom. While the
+Points of a view are stored as 16-bit numbers across a box that follows the view's slant: x
+and y are measured from the line through the middle of the view, so the box is about one view
+wide however far the view is moved off center. (A straight box around an off-center view grows
+with the move times the shape's depth; at x3000 that left about 80 steps across the view, and the
+points sat on a visible grid.) While the
 view moves, a few million points of the whole shape are drawn behind the last view's points, so
 no part of it is left empty. In my tests, 10 million points in view took 1.3 to 3 seconds,
 x10,000 included.
