@@ -1392,6 +1392,8 @@ function reserve(n) {
       glx.cap = 0;
       if (!sizes.length) { $("status-l").textContent = "Not enough graphics memory."; return false; }
       state.points = sizes[0];
+      // the page's own fix, not a change to undo
+      if (undoLog.last) undoLog.last.points = state.points;
       syncUI();
       return reserve(state.points);
     }
@@ -1691,14 +1693,83 @@ function syncUI() {
 // shapeChange: the points themselves change, so the example no longer applies
 function changed(shapeChange) {
   if (shapeChange) state.example = null;
+  noteChange();
   syncUI();
   generate();
 }
 
 function loadExample(i) {
   Object.assign(state, settingsOf(EXAMPLES[i]), { example: i });
+  noteChange();
   syncUI();
   generate();
+}
+
+// ---------- undo ----------
+// Ctrl+Z (Cmd+Z on a Mac) undoes the last change of settings, Ctrl+Shift+Z or Ctrl+Y redoes
+// it. Changes to the same setting less than a second apart, like dragging a slider, count as
+// one. Turning and zooming the view are not settings.
+const undoLog = { past: [], future: [], last: null, at: 0, sig: "" };
+const settingsNow = () => JSON.parse(JSON.stringify(state));
+const changedKeys = (a, b) => Object.keys(b).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+
+// Call after changing settings.
+function noteChange() {
+  const H = undoLog, now = settingsNow();
+  if (!H.last) { H.last = now; return; }
+  const keys = changedKeys(H.last, now);
+  if (!keys.length) return;
+  const t = performance.now(), sig = keys.filter((k) => k !== "example").sort().join(), top = H.past[H.past.length - 1];
+  if (top && sig && sig === H.sig && t - H.at < 1000) {
+    top.after = now;
+    if (!changedKeys(top.before, now).length) H.past.pop();
+  } else {
+    H.past.push({ before: H.last, after: now });
+    if (H.past.length > 300) H.past.shift();
+  }
+  H.future.length = 0;
+  H.last = now; H.at = t; H.sig = sig;
+}
+
+function restoreSettings(set) {
+  const keys = changedKeys(settingsNow(), set), has = (...k) => k.some((x) => keys.includes(x));
+  Object.assign(state, JSON.parse(JSON.stringify(set)));
+  undoLog.last = settingsNow();
+  undoLog.at = 0;
+  syncUI();
+  // new points only when the points themselves change; the rest is drawing
+  if (has("shape", "mid", "faces", "center", "rule", "jump", "points", "seed")) generate();
+  else redraw();
+  if (has("look", "scale", "depth", "outline")) renderThumbs();
+  if (has("spin")) nudge();
+}
+
+function undo() {
+  const e = undoLog.past.pop();
+  if (!e) return;
+  undoLog.future.push(e);
+  restoreSettings(e.before);
+}
+
+function redo() {
+  const e = undoLog.future.pop();
+  if (!e) return;
+  undoLog.past.push(e);
+  restoreSettings(e.after);
+}
+
+function bindUndo() {
+  // A number box being typed in keeps its own undo until the number is entered.
+  const typing = new Set();
+  document.addEventListener("input", (e) => { if (e.target.type === "number") typing.add(e.target); });
+  document.addEventListener("change", (e) => typing.delete(e.target));
+  document.addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const k = e.key.toLowerCase(), back = k === "z" && !e.shiftKey, ahead = (k === "z" && e.shiftKey) || (k === "y" && !e.shiftKey);
+    if ((!back && !ahead) || typing.has(document.activeElement)) return;
+    e.preventDefault();
+    if (back) undo(); else redo();
+  });
 }
 
 const THUMB_POINTS = 200000;
@@ -1762,6 +1833,8 @@ function save() {
 
 function init() {
   readLink();
+  undoLog.last = settingsNow();
+  bindUndo();
   buildGallery();
   bindTips();
   syncUI();
@@ -1782,15 +1855,15 @@ function init() {
   $("points").addEventListener("change", (e) => { state.points = +e.target.value; changed(false); });
   $("seed").addEventListener("change", (e) => { const x = parseInt(e.target.value, 10); if (Number.isFinite(x)) { state.seed = Math.max(0, x); changed(false); } });
   $("reseed").addEventListener("click", () => { state.seed = Math.floor(Math.random() * 1e6); changed(false); });
-  $("color").addEventListener("change", (e) => { state.color = e.target.value; syncUI(); redraw(); });
-  $("look").addEventListener("change", (e) => { state.look = e.target.value; syncUI(); redraw(); renderThumbs(); });
-  $("res").addEventListener("change", (e) => { state.res = +e.target.value; redraw(); });
-  $("scale").addEventListener("change", (e) => { state.scale = e.target.value; syncUI(); redraw(); if (state.look === "glow") renderThumbs(); });
-  $("exposure").addEventListener("input", (e) => { state.exposure = +e.target.value; syncUI(); redraw(); });
-  $("edges").addEventListener("change", (e) => { state.edges = e.target.checked; redraw(); });
-  $("depth").addEventListener("change", (e) => { state.depth = e.target.checked; redraw(); if (state.look !== "glow") renderThumbs(); });
-  $("outline").addEventListener("change", (e) => { state.outline = e.target.checked; redraw(); renderThumbs(); });
-  $("spin").addEventListener("change", (e) => { state.spin = e.target.checked; nudge(); });
+  $("color").addEventListener("change", (e) => { state.color = e.target.value; noteChange(); syncUI(); redraw(); });
+  $("look").addEventListener("change", (e) => { state.look = e.target.value; noteChange(); syncUI(); redraw(); renderThumbs(); });
+  $("res").addEventListener("change", (e) => { state.res = +e.target.value; noteChange(); redraw(); });
+  $("scale").addEventListener("change", (e) => { state.scale = e.target.value; noteChange(); syncUI(); redraw(); if (state.look === "glow") renderThumbs(); });
+  $("exposure").addEventListener("input", (e) => { state.exposure = +e.target.value; noteChange(); syncUI(); redraw(); });
+  $("edges").addEventListener("change", (e) => { state.edges = e.target.checked; noteChange(); redraw(); });
+  $("depth").addEventListener("change", (e) => { state.depth = e.target.checked; noteChange(); redraw(); if (state.look !== "glow") renderThumbs(); });
+  $("outline").addEventListener("change", (e) => { state.outline = e.target.checked; noteChange(); redraw(); renderThumbs(); });
+  $("spin").addEventListener("change", (e) => { state.spin = e.target.checked; noteChange(); nudge(); });
 
   const crossFramed = (() => { try { return window.top !== window.self && !window.top.location.href; } catch { return true; } })();
   if (!crossFramed) {
