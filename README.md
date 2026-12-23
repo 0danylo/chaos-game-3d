@@ -26,6 +26,8 @@ is https://github.com/0danylo/chaos-game.
   (up to x10,000), arrows, +, − and 0 on the keyboard. The shape's center stays within 0.2 of
   the view's middle (1 is the edge); zoomed in, it may go as far as keeps the shape over the
   middle, so it never moves off screen. Spin is off at first.
+- **Undo:** Ctrl+Z (Cmd+Z on a Mac) undoes the last change of settings, Ctrl+Shift+Z or Ctrl+Y
+  redoes it. Dragging a slider counts as one change. Turning and zooming are not undone.
 - **Links:** settings can be given in the address, as the projects page does when you click its
   picture: `shape`, `mid`, `faces`, `center` (0 or 1), `rule` (any, norepeat or noneighbor),
   `jump`, `seed`, and the angles `yaw`, `pitch` and `roll` in radians (turn about the vertical
