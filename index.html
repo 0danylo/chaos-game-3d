@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Chaos Game in 3D</title>
 <meta name="description" content="The chaos game in 3D: pick a corner of a solid at random, move part of the way toward it, leave a dot, repeat. Turn the result around and zoom in.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230c0e11'/%3E%3Cpath fill='none' stroke='%237db5d0' stroke-width='1.2' stroke-linejoin='round' d='M8 2.5 13.5 12 2.5 12Z M8 2.5 8 9.3 M2.5 12 8 9.3 13.5 12'/%3E%3C/svg%3E">
+<link rel="icon" href="icons/chaos3d-32.png" sizes="32x32">
+<link rel="icon" href="icons/chaos3d.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/chaos3d-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
@@ -254,6 +256,7 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; width: 15px; he
         <label class="check"><input type="checkbox" id="spin"> Spin</label>
         <label class="check"><input type="checkbox" id="edges"> Show edges and vertices</label>
         <span class="lab"><label class="check"><input type="checkbox" id="depth"> Depth shading</label><button class="info" type="button" aria-label="About depth shading" data-tip="Points farther away are drawn dimmer, so it is easier to see which side is in front.">?</button></span>
+        <span class="lab" id="outline-field"><label class="check"><input type="checkbox" id="outline"> Outlines</label><button class="info" type="button" aria-label="About outlines" data-tip="A thin black line where points pass in front of others farther back, around edges and holes.">?</button></span>
       </div>
       <div class="row" id="glow-fields">
         <div class="field">
@@ -597,6 +600,22 @@ function thumb(m) {
       const t = Math.min(1, Math.max(0, (d - (m.dist - m.rad)) / (2 * m.rad)));
       v[k] = m.depth ? 1 - 0.7 * t : 1;
     }
+    // outlines and filled gaps, as in the view
+    if (m.outline) {
+      const w = Float32Array.from(v);
+      for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
+        const k = y * W + x, e = near[k] - m.gap;
+        if (near[k] === Infinity) continue;
+        let n = 0, fill = 0;
+        for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+          const q = Math.min(W - 1, Math.max(0, y + j)) * W + Math.min(W - 1, Math.max(0, x + i));
+          if ((i || j) && near[q] < e) { n++; fill += v[q]; }
+        }
+        if (n >= 5) w[k] = fill / n;
+        else if (n >= 2) w[k] = 0;
+      }
+      v.set(w);
+    }
   } else {
     let max = 0;
     for (let i = 0; i < N; i++) if (count[i] > max) max = count[i];
@@ -762,7 +781,7 @@ const settingsOf = (e) => ({ shape: e.shape, mid: !!e.mid, faces: !!e.faces, cen
 const state = Object.assign(settingsOf(EXAMPLES[0]), {
   example: 0, points: matchMedia("(pointer: coarse)").matches ? 5000000 : 10000000, res: 1000,
   color: "white", scale: "linear", exposure: 1, seed: 1,
-  look: "dots", spin: false, edges: false, depth: true,
+  look: "dots", spin: false, edges: false, depth: true, outline: false,
 });
 
 // ---------- camera ----------
@@ -857,7 +876,7 @@ void main() {
 // round dots with soft edges (u_round), or one whole pixel per point for counting
 const POINT_FS = `#version 300 es
 precision highp float;
-uniform bool u_round;
+uniform bool u_round, u_hard;
 uniform float u_size;
 in vec4 v_c;
 out vec4 o;
@@ -865,9 +884,41 @@ void main() {
   float a = 1.0;
   if (u_round) {
     a = clamp(u_size * 0.5 + 0.5 - length(gl_PointCoord - 0.5) * u_size, 0.0, 1.0);
+    // with outlines the nearest dot wins each pixel, so a dot is all or nothing there
+    if (u_hard) a = a < 0.5 ? 0.0 : 1.0;
     if (a <= 0.0) discard;
   }
   o = v_c * a;
+}`;
+// Outlines: a pixel turns black when a few of the pixels around it (u_r away) show points
+// nearer than it by more than u_gap, so it sits just behind the edge of something in front.
+// A pixel with nearer points most of the way around is a gap between the points of a surface,
+// so it takes their color instead.
+const OUTLINE_FS = `#version 300 es
+precision highp float;
+uniform highp sampler2D u_col, u_dep;
+uniform float u_near, u_far, u_gap;
+uniform int u_r;
+out vec4 o;
+float eye(float d) { return 2.0 * u_near * u_far / (u_far + u_near - (d * 2.0 - 1.0) * (u_far - u_near)); }
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy), top = textureSize(u_dep, 0) - 1;
+  float d = texelFetch(u_dep, p, 0).r;
+  vec3 c = texelFetch(u_col, p, 0).rgb;
+  if (d < 1.0) {
+    float e = eye(d) - u_gap;
+    int nearer = 0;
+    vec3 fill = vec3(0.0);
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+      if (i == 0 && j == 0) continue;
+      ivec2 q = clamp(p + ivec2(i, j) * u_r, ivec2(0), top);
+      float n = texelFetch(u_dep, q, 0).r;
+      if (n < 1.0 && eye(n) < e) { nearer++; fill += texelFetch(u_col, q, 0).rgb; }
+    }
+    if (nearer >= 5) c = fill / float(nearer);
+    else if (nearer >= 2) c = vec3(0.0);
+  }
+  o = vec4(c, 1.0);
 }`;
 
 const FULL_VS = `#version 300 es
@@ -990,6 +1041,7 @@ function setupGL() {
   glx = {
     kind, unit: half ? 1 : 64,
     points: program(POINT_VS, POINT_FS), max: program(FULL_VS, MAX_FS), grid: program(FULL_VS, GRID_FS),
+    outline: program(FULL_VS, OUTLINE_FS), solid: null,
     guide: program(GUIDE_VS, GUIDE_FS),
     vao: gl.createVertexArray(), vbo: gl.createBuffer(), cap: 0, count: 0, job: null,
     prevVao: gl.createVertexArray(), prevVbo: gl.createBuffer(), prevCap: 0, prevCount: 0, prevOk: false,
@@ -1042,7 +1094,7 @@ function gridTargets() {
   return list;
 }
 
-function drawPoints(part, C, size, gain, round) {
+function drawPoints(part, C, size, gain, round, hard = false) {
   const P = glx.points, sh = current;
   const mvp = mul(C.clip, part.model), mv = mul(C.mv, part.model);
   gl.useProgram(P.p);
@@ -1054,6 +1106,7 @@ function drawPoints(part, C, size, gain, round) {
   gl.uniform1f(P.u.u_gain, gain);
   gl.uniform1f(P.u.u_size, size);
   gl.uniform1i(P.u.u_round, round ? 1 : 0);
+  gl.uniform1i(P.u.u_hard, hard ? 1 : 0);
   gl.uniform1i(P.u.u_color, state.color === "vertex" ? 1 : 0);
   gl.uniform3fv(P.u.u_colors, sh.colors);
   gl.bindVertexArray(part.vao);
@@ -1092,6 +1145,7 @@ function draw(limit = Infinity) {
 // Dots: each point a round dot. Where dots overlap the brightest shows, which with depth
 // shading is the nearest one.
 function drawDots(C, list) {
+  if (state.outline) { drawOutlined(C, list); return; }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.clearColor(0, 0, 0, 1);
@@ -1103,6 +1157,65 @@ function drawDots(C, list) {
   for (const part of list) drawPoints(part, C, part.size, state.exposure, true);
   gl.blendEquation(gl.FUNC_ADD);
   gl.disable(gl.BLEND);
+}
+
+// A color and a depth texture at the canvas size, for outlines.
+function solidTarget() {
+  const w = canvas.width, h = canvas.height, S = glx.solid;
+  if (S && S.w === w && S.h === h) return S;
+  if (S) { gl.deleteTexture(S.col); gl.deleteTexture(S.dep); gl.deleteFramebuffer(S.fb); }
+  const tex = (internal, format, type) => {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, null);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+    return t;
+  };
+  const T = { w, h, col: tex(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE), dep: tex(gl.DEPTH_COMPONENT32F, gl.DEPTH_COMPONENT, gl.FLOAT), fb: gl.createFramebuffer() };
+  gl.bindFramebuffer(gl.FRAMEBUFFER, T.fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, T.col, 0);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, T.dep, 0);
+  glx.solid = T;
+  return T;
+}
+
+// How far behind, in pixel widths, a point must be to get an outline. Surfaces seen at a slant
+// stay clear, and so do the many holes a few pixels wide in fractals that fill more of space
+// (each shows a layer about as deep as it is wide), which would otherwise look speckled.
+const OUTLINE_STEP = 15;
+
+// Dots with outlines: the nearest dot in each pixel, then the outline pass onto the screen.
+function drawOutlined(C, list) {
+  const S = solidTarget();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, S.fb);
+  gl.viewport(0, 0, S.w, S.h);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clearDepth(1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  if (list.length) {
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LESS);
+    for (const part of list) drawPoints(part, C, part.size, state.exposure, true, true);
+    gl.disable(gl.DEPTH_TEST);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  const O = glx.outline, r = Math.max(1, Math.round(window.devicePixelRatio || 1));
+  gl.useProgram(O.p);
+  gl.bindVertexArray(glx.empty);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, S.col);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, S.dep);
+  gl.uniform1i(O.u.u_col, 0);
+  gl.uniform1i(O.u.u_dep, 1);
+  gl.uniform1f(O.u.u_near, C.n);
+  gl.uniform1f(O.u.u_far, C.f);
+  gl.uniform1i(O.u.u_r, r);
+  gl.uniform1f(O.u.u_gap, OUTLINE_STEP * r * 2 * C.d / (C.t * canvas.width * cam.zoom));
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.activeTexture(gl.TEXTURE0);
 }
 
 function drawGlow(C, list) {
@@ -1551,6 +1664,8 @@ function syncUI() {
   $("color").value = state.color;
   $("look").value = state.look;
   $("glow-fields").hidden = state.look !== "glow";
+  $("outline-field").hidden = state.look === "glow";
+  $("outline").checked = state.outline;
   $("res").value = state.res;
   $("spin").checked = state.spin;
   $("edges").checked = state.edges;
@@ -1608,6 +1723,7 @@ function renderThumbs() {
     const s = Object.assign(settingsOf(EXAMPLES[i]), { seed: 1 });
     const sh = shapeOf(s), mx = matrices(sh.radius, HOME);
     tw.postMessage({ type: "thumb", id: i, W, points: THUMB_POINTS, look: state.look, scale: state.scale, depth: state.depth,
+      outline: state.outline, gap: OUTLINE_STEP * 2 * mx.d / (mx.t * W),
       dot: dotFor(W, THUMB_POINTS, dimension(s, sh)), mvp: mx.mvp, dist: mx.d, rad: sh.radius, ...jobMessage(s, sh) });
   };
   tw.onmessage = (e) => {
@@ -1667,6 +1783,7 @@ function init() {
   $("exposure").addEventListener("input", (e) => { state.exposure = +e.target.value; syncUI(); redraw(); });
   $("edges").addEventListener("change", (e) => { state.edges = e.target.checked; redraw(); });
   $("depth").addEventListener("change", (e) => { state.depth = e.target.checked; redraw(); if (state.look !== "glow") renderThumbs(); });
+  $("outline").addEventListener("change", (e) => { state.outline = e.target.checked; redraw(); renderThumbs(); });
   $("spin").addEventListener("change", (e) => { state.spin = e.target.checked; nudge(); });
 
   const crossFramed = (() => { try { return window.top !== window.self && !window.top.location.href; } catch { return true; } })();
