@@ -1,0 +1,1720 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chaos Game in 3D</title>
+<meta name="description" content="The chaos game in 3D: pick a corner of a solid at random, move part of the way toward it, leave a dot, repeat. Turn the result around and zoom in.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230c0e11'/%3E%3Cpath fill='none' stroke='%237db5d0' stroke-width='1.2' stroke-linejoin='round' d='M8 2.5 13.5 12 2.5 12Z M8 2.5 8 9.3 M2.5 12 8 9.3 13.5 12'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Same look as the 2D explorer: controls on the left, the view on the right; on phones the view sticks to the top. */
+:root {
+  --bg: #f4f5f6;
+  --fg: #1b1e22;
+  --muted: #5f6873;
+  --line: #d8dce1;
+  --faint: #a4abb3;
+  --field: #ffffff;
+  --accent: #2c6a87;
+  --accent-fg: #ffffff;
+  --stage: #0c0e11;
+  --warn: #a9501d;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --panel-w: 340px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131518; --fg: #e2e5e9; --muted: #98a1ab; --line: #2b3037; --faint: #59616b; --field: #1b1e23;
+    --accent: #7db5d0; --accent-fg: #0c151a; --stage: #08090b; --warn: #e3935f;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/1.45 var(--sans);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+
+.app { display: grid; grid-template-columns: var(--panel-w) minmax(0, 1fr); gap: 20px; height: 100%; }
+.panel {
+  overflow-y: auto; padding-block: 18px 12px; padding-right: 6px;
+  display: flex; flex-direction: column; gap: 12px; min-width: 0;
+}
+
+h1 { font-size: 18px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+/* "Projects / title", as on the other project pages */
+.title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; font-size: 18px; }
+.title .up { color: var(--muted); text-decoration: none; }
+.title .up:hover { color: var(--fg); }
+.title .sep { color: var(--faint); }
+.lede a { color: var(--accent); white-space: nowrap; }
+.lede { margin: 4px 0 0; color: var(--muted); }
+
+section { display: flex; flex-direction: column; gap: 8px; }
+h2 {
+  margin: 0; font-size: 11px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.08em; color: var(--muted); display: flex; align-items: center; gap: 6px;
+}
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field > label { font-weight: 500; }
+.hint { color: var(--muted); font-size: 12.5px; }
+.readout { font-family: var(--mono); font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.line { display: grid; grid-template-columns: 92px minmax(0, 1fr) 68px; gap: 10px; align-items: center; }
+.line > label { font-weight: 500; }
+.lab { display: flex; align-items: center; gap: 5px; font-weight: 500; }
+.checks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.checks > .label { font-weight: 500; width: 86px; }
+.checks.add { display: grid; grid-template-columns: 86px minmax(0, 1fr); gap: 16px; align-items: start; }
+.checks.add > span:last-child { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.row.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; }
+input[type="number"], select {
+  font: 13px var(--mono); color: var(--fg); background: var(--field);
+  border: 1px solid var(--line); border-radius: 4px; padding: 5px 6px; width: 100%; min-width: 0;
+}
+select { font-family: var(--sans); font-size: 13.5px; }
+input[type="checkbox"] { accent-color: var(--accent); margin: 0; width: 15px; height: 15px; }
+.check { display: flex; align-items: center; gap: 8px; font-weight: 400; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.segmented { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.segmented input { position: absolute; opacity: 0; pointer-events: none; }
+.segmented label {
+  text-align: center; padding: 7px 4px; cursor: pointer; font-size: 13px; line-height: 1.25;
+  background: var(--field); border-left: 1px solid var(--line);
+}
+.segmented label:first-of-type { border-left: 0; }
+.segmented input:checked + label { background: var(--accent); color: var(--accent-fg); }
+.segmented input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: -4px; }
+
+.btn {
+  font: 500 13px var(--sans); padding: 6px 10px; cursor: pointer; white-space: nowrap;
+  background: var(--field); color: var(--fg); border: 1px solid var(--line); border-radius: 4px;
+}
+.btn:hover { border-color: var(--muted); }
+
+/* "?" buttons show their text on hover, focus or tap */
+.info {
+  display: inline-grid; place-items: center; width: 16px; height: 16px; padding: 0; flex: none;
+  font: 600 10.5px/1 var(--sans); letter-spacing: 0; text-transform: none;
+  color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 50%; cursor: help;
+}
+.info:hover, .info[aria-expanded="true"] { color: var(--fg); border-color: var(--muted); }
+#tip {
+  position: fixed; z-index: 50; max-width: 270px; padding: 7px 10px; pointer-events: none;
+  font: 12.5px/1.4 var(--sans); color: var(--fg); background: var(--field);
+  border: 1px solid var(--line); border-radius: 5px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+
+.gallery { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+.thumb {
+  display: block; padding: 0; aspect-ratio: 1; cursor: pointer; overflow: hidden;
+  background: var(--stage); border: 2px solid transparent; border-radius: 4px;
+}
+.thumb canvas { display: block; width: 100%; height: 100%; }
+.thumb:hover { border-color: var(--muted); }
+.thumb[aria-pressed="true"] { border-color: var(--accent); }
+.example-name { margin: 0; font-size: 13px; }
+
+.foot { font-size: 12px; color: var(--muted); margin: -4px 0 0; }
+.foot a { color: var(--accent); }
+
+.stage { display: flex; flex-direction: column; gap: 8px; padding-block: 18px; min-width: 0; min-height: 0; }
+.plot { flex: 1; min-height: 0; container-type: size; display: flex; align-items: center; justify-content: center; }
+.square {
+  position: relative; width: min(100cqw, 100cqh); aspect-ratio: 1; max-width: 100%;
+  background: var(--stage); border-radius: 4px; overflow: hidden;
+  touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab;
+}
+.square.dragging { cursor: grabbing; }
+.square canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.view-reset {
+  position: absolute; top: 8px; right: 8px;
+  font: 500 12.5px var(--sans); padding: 5px 9px; cursor: pointer;
+  background: rgba(12, 14, 17, 0.8); color: #e2e5e9;
+  border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 4px;
+}
+.view-reset:hover { border-color: rgba(255, 255, 255, 0.45); }
+.nogl { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: #c9cfd6; }
+.status {
+  display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  font: 12.5px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.status .warn { color: var(--warn); }
+
+@media (max-width: 760px) {
+  html, body { height: auto; }
+  .app { display: flex; flex-direction: column; gap: 0; height: auto; }
+  body::before {
+    content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px);
+    z-index: 10; background: var(--bg);
+  }
+  .stage {
+    order: -1; position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg);
+    padding-block: 10px 8px; border-bottom: 1px solid var(--line);
+  }
+  .plot { flex: none; height: min(calc(100vw - 32px), 52vh); }
+  .panel { overflow: visible; padding-right: 0; padding-block: 14px 40px; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="panel">
+    <header>
+      <div class="title"><a class="up" href="https://0danylo.github.io/">Projects</a><span class="sep" aria-hidden="true">/</span><h1>Chaos game in 3D</h1></div>
+      <p class="lede">Pick a corner of a solid at random, move part of the way to it, leave a dot, and repeat.</p>
+    </header>
+
+    <section>
+      <h2>Examples</h2>
+      <div class="gallery" id="gallery" role="group" aria-label="Examples"></div>
+      <p class="example-name" id="example-name"></p>
+    </section>
+
+    <section>
+      <h2>Rule <button class="info" id="rule-info" type="button" aria-label="How this rule works">?</button></h2>
+      <div class="segmented" role="radiogroup" aria-label="Rule">
+        <input type="radio" name="rule" id="rule-any" value="any"><label for="rule-any">Any vertex</label>
+        <input type="radio" name="rule" id="rule-norepeat" value="norepeat"><label for="rule-norepeat">No repeats</label>
+        <input type="radio" name="rule" id="rule-noneighbor" value="noneighbor"><label for="rule-noneighbor">No neighbors</label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Shape</h2>
+      <div class="line">
+        <label for="shape">Solid</label>
+        <select id="shape" style="grid-column: span 2">
+          <option value="tetrahedron">Tetrahedron (4 corners)</option>
+          <option value="cube">Cube (8 corners)</option>
+          <option value="octahedron">Octahedron (6 corners)</option>
+          <option value="dodecahedron">Dodecahedron (20 corners)</option>
+          <option value="icosahedron">Icosahedron (12 corners)</option>
+        </select>
+      </div>
+      <div class="checks add">
+        <span class="label">Add</span>
+        <span>
+          <label class="check"><input type="checkbox" id="mid"> Edge midpoints</label>
+          <label class="check"><input type="checkbox" id="faces"> Face centers</label>
+          <label class="check"><input type="checkbox" id="center"> Center</label>
+        </span>
+      </div>
+      <div class="line">
+        <span class="lab"><label for="jump">Jump</label><button class="info" id="jump-info" type="button" aria-label="About the jump">?</button></span>
+        <input type="range" id="jump-r" min="1.05" max="4" step="0.005" aria-label="Jump">
+        <input type="number" id="jump" min="1.01" max="10" step="0.0001">
+      </div>
+    </section>
+
+    <section>
+      <h2>Drawing</h2>
+      <div class="row three">
+        <div class="field">
+          <span class="lab"><label for="look">Look</label><button class="info" type="button" aria-label="About the look" data-tip="Dots draws every point as a small round dot. Glow counts the points in each square of a grid, so dense parts are brighter and you can see inside.">?</button></span>
+          <select id="look">
+            <option value="dots">Dots</option>
+            <option value="glow">Glow</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="points">Points</label>
+          <select id="points">
+            <option value="1000000">1 million</option>
+            <option value="2000000">2 million</option>
+            <option value="5000000">5 million</option>
+            <option value="10000000">10 million</option>
+            <option value="20000000">20 million</option>
+            <option value="50000000">50 million</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="color">Color</label>
+          <select id="color">
+            <option value="white">White</option>
+            <option value="vertex">By vertex</option>
+          </select>
+        </div>
+      </div>
+      <div class="checks">
+        <label class="check"><input type="checkbox" id="spin"> Spin</label>
+        <label class="check"><input type="checkbox" id="edges"> Show edges and vertices</label>
+        <span class="lab"><label class="check"><input type="checkbox" id="depth"> Depth shading</label><button class="info" type="button" aria-label="About depth shading" data-tip="Points farther away are drawn dimmer, so it is easier to see which side is in front.">?</button></span>
+      </div>
+      <div class="row" id="glow-fields">
+        <div class="field">
+          <span class="lab"><label for="res">Resolution</label><button class="info" type="button" aria-label="About resolution" data-tip="The size of the grid the points are counted in. Fewer squares look brighter and smoother for the same points.">?</button></span>
+          <select id="res">
+            <option value="500">500 px</option>
+            <option value="800">800 px</option>
+            <option value="1000">1000 px</option>
+            <option value="1500">1500 px</option>
+            <option value="2000">2000 px</option>
+          </select>
+        </div>
+        <div class="field">
+          <span class="lab"><label for="scale">Brightness</label><button class="info" type="button" aria-label="About brightness" data-tip="Linear shows where points pile up. Log shows faint detail.">?</button></span>
+          <select id="scale">
+            <option value="linear">Linear</option>
+            <option value="log">Log</option>
+          </select>
+        </div>
+      </div>
+      <div class="line">
+        <label for="exposure">Exposure</label>
+        <input type="range" id="exposure" min="0.25" max="6" step="0.05">
+        <span class="readout" id="exposure-out"></span>
+      </div>
+      <div class="line">
+        <label for="seed">Seed</label>
+        <input type="number" id="seed" min="0" step="1">
+        <button class="btn" id="reseed" type="button">New</button>
+      </div>
+      <div class="line" id="save-field" hidden>
+        <span class="lab">Image</span>
+        <button class="btn" id="save" type="button" style="grid-column: span 2">Save PNG</button>
+      </div>
+    </section>
+
+    <p class="foot"><a href="https://github.com/0danylo/chaos-game-3d">Source code on GitHub</a></p>
+  </aside>
+
+  <main class="stage">
+    <div class="plot">
+      <div class="square" id="square" tabindex="0" role="group" aria-label="3D view. Drag or arrow keys to turn, plus and minus to zoom, 0 resets.">
+        <canvas id="view" aria-label="Fractal"></canvas>
+        <button class="view-reset" id="view-reset" type="button" hidden>Reset view</button>
+        <div class="nogl" id="nogl" hidden>This page uses WebGL 2, which this browser does not support or has turned off.</div>
+      </div>
+    </div>
+    <div class="status" id="status" data-state="idle"><span id="status-l">Starting</span><span id="status-r"></span></div>
+  </main>
+</div>
+
+<script type="text/plain" id="worker-src">
+"use strict";
+// Runs the chaos game in 3D. Points go back in chunks as x, y, z (0 to 65535 across the
+// shape's bounding cube) and the vertex each one moved toward, for coloring.
+let latest = 0;
+
+const yieldNow = (() => {
+  const ch = new MessageChannel();
+  const waiting = [];
+  ch.port1.onmessage = () => waiting.shift()();
+  return () => new Promise((r) => { waiting.push(r); ch.port2.postMessage(0); });
+})();
+
+function seedRng(seed) {
+  // splitmix32 to fill the sfc32 state
+  let s = seed >>> 0;
+  const next = () => {
+    s = (s + 0x9e3779b9) | 0;
+    let z = s;
+    z = Math.imul(z ^ (z >>> 16), 0x85ebca6b);
+    z = Math.imul(z ^ (z >>> 13), 0xc2b2ae35);
+    return (z ^ (z >>> 16)) >>> 0;
+  };
+  let a = next(), b = next(), c = next(), d = next();
+  return () => {
+    const t = (((a + b) | 0) + (d = (d + 1) | 0)) | 0;
+    a = b ^ (b >>> 9);
+    b = (c + (c << 3)) | 0;
+    c = (c << 21) | (c >>> 11);
+    c = (c + t) | 0;
+    return t >>> 0;
+  };
+}
+
+// The vertices each vertex may be followed by, under the rule.
+function allowedAfter(m) {
+  const { V, rule, adj } = m;
+  const out = [];
+  for (let u = 0; u < V; u++) {
+    const ok = [];
+    for (let j = 0; j < V; j++) {
+      if (rule === "norepeat" && j === u) continue;
+      if (rule === "noneighbor" && adj[u * V + j]) continue;
+      ok.push(j);
+    }
+    out.push(Int32Array.from(ok));
+  }
+  return out;
+}
+
+// One game: calls put(x, y, z, j) for each point, x, y, z from -1 to 1 across the bounding cube.
+function game(m, count, put) {
+  const { verts, R } = m;
+  const f = 1 / m.jump, next = seedRng(m.seed), allowed = allowedAfter(m);
+  const vx = new Float64Array(m.V), vy = new Float64Array(m.V), vz = new Float64Array(m.V);
+  for (let j = 0; j < m.V; j++) { vx[j] = verts[3 * j] / R; vy[j] = verts[3 * j + 1] / R; vz[j] = verts[3 * j + 2] / R; }
+  let x = vx[0], y = vy[0], z = vz[0], last = 0;
+  return (n) => {
+    for (let i = -count.burn; i < n; i++) {
+      const ok = allowed[last];
+      const j = ok[(next() * ok.length / 4294967296) | 0];
+      x += (vx[j] - x) * f; y += (vy[j] - y) * f; z += (vz[j] - z) * f;
+      last = j;
+      if (i >= 0) put(x, y, z, j, i);
+    }
+    count.burn = 0;
+  };
+}
+
+// For a zoomed view, as in the 2D explorer: the game's points lie in small copies of the
+// shape, one for each sequence of the last few picks. The copies whose bounding spheres reach
+// into the view are listed, and a point of the whole game, shrunk and moved into a listed
+// copy (picked with that copy's chance), is a point of the game in that copy. Nearly every
+// point made then lands in view, so a zoomed view gets as many points as the whole shape.
+function viewLists(m, vx, vy, vz, allowed) {
+  const { V } = m, r = 1 - 1 / m.jump, w = m.view, M = w.mv, rad = m.radius;
+  const ok = new Uint8Array(V * V), deg = allowed.map((a) => a.length);
+  for (let u = 0; u < V; u++) for (const j of allowed[u]) ok[u * V + j] = 1;
+  // the four sides of the view as planes through the eye (n·p >= 0 inside, eye coordinates)
+  const planes = [];
+  for (const [a, pan] of [[0, w.px], [1, w.py]]) for (const sgn of [1, -1]) {
+    const n = [0, 0, -(1 - sgn * pan)];
+    n[a] = -sgn * w.zoom * w.t;
+    const l = Math.hypot(n[0], n[1], n[2]);
+    planes.push(n[0] / l, n[1] / l, n[2] / l);
+  }
+  const seen = (x, y, z, rho) => {
+    const ex = M[0] * x + M[4] * y + M[8] * z + M[12];
+    const ey = M[1] * x + M[5] * y + M[9] * z + M[13];
+    const ez = M[2] * x + M[6] * y + M[10] * z + M[14];
+    for (let k = 0; k < 12; k += 3) if (planes[k] * ex + planes[k + 1] * ey + planes[k + 2] * ez < -rho) return false;
+    return true;
+  };
+  const any = m.rule === "any";
+  const budget = any ? 200000 : Math.min(200000, Math.floor(2e6 / V));
+  const halfW = w.d / (w.zoom * w.t);   // half the view's width at the shape's center
+  // Breadth first from the outermost move (the last pick) inward, until each copy is about
+  // an eighth of the view across and there are a few thousand, or there would be too many.
+  // Smaller copies leave out more of what is outside the view.
+  let ox = new Float64Array(1), oy = new Float64Array(1), oz = new Float64Array(1);
+  const parents = [], picks = [];
+  let rm = 1, L = 0;
+  while ((rm * rad > halfW / 4 || ox.length < 2000) && L < 60) {
+    const nx = [], ny = [], nz = [], par = [], pk = [];
+    const rn = rm * r, t = rm * (1 - r), rho = rn * rad, outer = L ? picks[L - 1] : null;
+    for (let i = 0; i < ox.length && nx.length <= budget; i++) {
+      for (let j = 0; j < V; j++) {
+        // a pick one level in was made just before the one outside it, so the rule must allow that
+        if (outer && !ok[j * V + outer[i]]) continue;
+        const cx = ox[i] + t * vx[j], cy = oy[i] + t * vy[j], cz = oz[i] + t * vz[j];
+        if (!seen(cx, cy, cz, rho)) continue;
+        nx.push(cx); ny.push(cy); nz.push(cz); par.push(i); pk.push(j);
+      }
+    }
+    if (nx.length > budget) break;
+    if (!nx.length) return { empty: true };
+    ox = Float64Array.from(nx); oy = Float64Array.from(ny); oz = Float64Array.from(nz);
+    parents.push(par); picks.push(pk);
+    rm = rn; L++;
+  }
+  if (L === 0) return null;
+  const nL = ox.length;
+  // for each copy: its first pick, the chance of the picks after that, and its last pick (color)
+  const first = new Uint8Array(nL), last = new Uint8Array(nL), inner = new Float64Array(nL);
+  for (let w = 0; w < nL; w++) {
+    let i = w, prev = picks[L - 1][w], p = 1;
+    first[w] = prev;
+    for (let lev = L - 2; lev >= 0; lev--) {
+      i = parents[lev + 1][i];
+      p /= deg[prev];
+      prev = picks[lev][i];
+    }
+    last[w] = prev;
+    inner[w] = p;
+  }
+  let aprob = null, aalias = null;
+  if (!any) {
+    // One alias table per last pick of the whole game chooses a copy in constant time. Its
+    // extra outcome (index nL) means "make no point", so that picks less likely to lead into
+    // the view are thinned and every one counts fairly.
+    const Z = new Float64Array(V);
+    let zmax = 0;
+    for (let u = 0; u < V; u++) {
+      let z = 0;
+      for (let w = 0; w < nL; w++) if (ok[u * V + first[w]]) z += inner[w];
+      Z[u] = z / deg[u];
+      zmax = Math.max(zmax, Z[u]);
+    }
+    if (zmax === 0) return { empty: true };
+    const K = nL + 1;
+    aprob = new Float32Array(V * K);
+    aalias = new Int32Array(V * K);
+    const q = new Float64Array(K), small = new Int32Array(K), large = new Int32Array(K);
+    for (let u = 0; u < V; u++) {
+      for (let w = 0; w < nL; w++) q[w] = ok[u * V + first[w]] ? inner[w] / deg[u] / zmax * K : 0;
+      q[nL] = (1 - Z[u] / zmax) * K;
+      let ns = 0, nl = 0;
+      for (let i = 0; i < K; i++) { if (q[i] < 1) small[ns++] = i; else large[nl++] = i; }
+      const o = u * K;
+      while (ns && nl) {
+        const a = small[--ns], b = large[--nl];
+        aprob[o + a] = q[a]; aalias[o + a] = b;
+        q[b] += q[a] - 1;
+        if (q[b] < 1) small[ns++] = b; else large[nl++] = b;
+      }
+      while (nl) { const b = large[--nl]; aprob[o + b] = 1; aalias[o + b] = b; }
+      while (ns) { const a = small[--ns]; aprob[o + a] = 1; aalias[o + a] = a; }
+    }
+  }
+  return { n: nL, rL: rm, ox, oy, oz, last, aprob, aalias };
+}
+
+// Fills `out` with up to `want` points in the zoomed view, as x, y, z across the view's box
+// in eye coordinates. Returns how many it made; fewer means it found almost nothing in view.
+function viewFill(m, lists) {
+  const f = 1 / m.jump, next = seedRng(m.seed), allowed = allowedAfter(m), V = m.V;
+  const vx = new Float64Array(V), vy = new Float64Array(V), vz = new Float64Array(V);
+  for (let j = 0; j < V; j++) { vx[j] = m.verts[3 * j] / m.R; vy[j] = m.verts[3 * j + 1] / m.R; vz[j] = m.verts[3 * j + 2] / m.R; }
+  const { n: nL, rL, ox, oy, oz, last: llast, aprob, aalias } = lists, K = nL + 1;
+  const w = m.view, M = w.mv, b = w.box, zt = w.zoom * w.t, edge = 1.05;
+  const kx = 65535 / (b.x1 - b.x0), ky = 65535 / (b.y1 - b.y0), kz = 65535 / (b.z1 - b.z0);
+  let x = vx[0], y = vy[0], z = vz[0], u = 0;
+  const move = () => {
+    const ok = allowed[u], j = ok[(next() * ok.length / 4294967296) | 0];
+    x += (vx[j] - x) * f; y += (vy[j] - y) * f; z += (vz[j] - z) * f;
+    u = j;
+  };
+  for (let i = 0; i < 64; i++) move();
+  return (out, want) => {
+    let got = 0, tries = 0;
+    const maxTries = want * 400 + 1e6;
+    while (got < want && ++tries < maxTries) {
+      move();
+      let k;
+      if (aprob) {
+        const i = (next() * K / 4294967296) | 0, o = u * K + i;
+        k = next() < aprob[o] * 4294967296 ? i : aalias[o];
+        if (k === nL) continue;
+      } else k = (next() * nL / 4294967296) | 0;
+      const X = rL * x + ox[k], Y = rL * y + oy[k], Z = rL * z + oz[k];
+      const ex = M[0] * X + M[4] * Y + M[8] * Z + M[12];
+      const ey = M[1] * X + M[5] * Y + M[9] * Z + M[13];
+      const ez = M[2] * X + M[6] * Y + M[10] * Z + M[14];
+      // keep points in the view and a thin margin around it
+      const lim = -ez * edge;
+      if (Math.abs(zt * ex - w.px * ez) > lim || Math.abs(zt * ey - w.py * ez) > lim) continue;
+      if (ex < b.x0 || ex > b.x1 || ey < b.y0 || ey > b.y1 || ez < b.z0 || ez > b.z1) continue;
+      const o = got * 4;
+      out[o] = (ex - b.x0) * kx + 0.5;
+      out[o + 1] = (ey - b.y0) * ky + 0.5;
+      out[o + 2] = (ez - b.z0) * kz + 0.5;
+      out[o + 3] = llast[k];
+      got++;
+    }
+    return got;
+  };
+}
+
+// Points of the whole shape, x, y, z across its bounding cube.
+function wholeFill(m) {
+  let out = null;
+  const run = game(m, { burn: 64 }, (x, y, z, j, i) => {
+    const o = i * 4;
+    out[o] = (x * 0.5 + 0.5) * 65535 + 0.5;
+    out[o + 1] = (y * 0.5 + 0.5) * 65535 + 0.5;
+    out[o + 2] = (z * 0.5 + 0.5) * 65535 + 0.5;
+    out[o + 3] = j;
+  });
+  return (o, want) => { out = o; run(want); return want; };
+}
+
+// Sends `total` points in chunks to `target` ("main" or "preview"). Returns false if a newer
+// job took over.
+async function stream(id, target, total, fill) {
+  const CHUNK = Math.max(1 << 18, Math.ceil(total / 12));
+  let done = 0, ms = 0;
+  while (done < total) {
+    const want = Math.min(CHUNK, total - done), out = new Uint16Array(want * 4);
+    const t = performance.now();
+    const got = fill(out, want);
+    ms += performance.now() - t;
+    const end = got < want || done + got >= total;
+    postMessage({ id, target, offset: done, count: got, data: out.buffer, total: end ? done + got : total, ms }, [out.buffer]);
+    done += got;
+    if (end) return true;
+    await yieldNow();
+    if (latest !== id) return false;
+  }
+  return true;
+}
+
+async function makePoints(m) {
+  const id = m.id;
+  if (!m.view) { await stream(id, "main", m.points, wholeFill(m)); return; }
+  // a few points of the whole shape first, drawn behind the view while it moves
+  if (m.preview && !(await stream(id, "preview", m.preview, wholeFill(m)))) return;
+  const V = m.V, vx = new Float64Array(V), vy = new Float64Array(V), vz = new Float64Array(V);
+  for (let j = 0; j < V; j++) { vx[j] = m.verts[3 * j] / m.R; vy[j] = m.verts[3 * j + 1] / m.R; vz[j] = m.verts[3 * j + 2] / m.R; }
+  const t = performance.now();
+  const lists = viewLists(m, vx, vy, vz, allowedAfter(m));
+  if (!lists || lists.empty) { postMessage({ id, target: "main", offset: 0, count: 0, data: new ArrayBuffer(0), total: 0, ms: performance.now() - t, empty: true }); return; }
+  await stream(id, "main", m.points, viewFill(m, lists));
+}
+
+// A small still picture through the given camera, drawn the same way as the view.
+function thumb(m) {
+  const W = m.W, M = m.mvp, N = W * W, dots = m.look !== "glow", dot = m.dot || 1, h = dot / 2;
+  const count = new Uint32Array(N), near = new Float32Array(N).fill(Infinity);
+  const run = game(m, { burn: 64 }, (x, y, z) => {
+    const cw = M[3] * x + M[7] * y + M[11] * z + M[15];
+    const sx = ((M[0] * x + M[4] * y + M[8] * z + M[12]) / cw * 0.5 + 0.5) * W;
+    const sy = (0.5 - (M[1] * x + M[5] * y + M[9] * z + M[13]) / cw * 0.5) * W;
+    if (sx >= 0 && sx < W && sy >= 0 && sy < W) count[(sy | 0) * W + (sx | 0)]++;
+    if (!dots) return;
+    // a dot covers the pixels whose centers are within half its size, as in WebGL
+    const x0 = Math.max(0, Math.round(sx - h)), x1 = Math.min(W, Math.round(sx + h));
+    const y0 = Math.max(0, Math.round(sy - h)), y1 = Math.min(W, Math.round(sy + h));
+    for (let Y = y0; Y < y1; Y++) for (let X = x0; X < x1; X++) {
+      const k = Y * W + X;
+      if (cw < near[k]) near[k] = cw;
+    }
+  });
+  run(m.points);
+  const v = new Float32Array(N);
+  if (dots) {
+    // the nearest dot in each pixel, dimmer toward the back with depth shading
+    for (let k = 0; k < N; k++) {
+      const d = near[k];
+      if (d === Infinity) continue;
+      const t = Math.min(1, Math.max(0, (d - (m.dist - m.rad)) / (2 * m.rad)));
+      v[k] = m.depth ? 1 - 0.7 * t : 1;
+    }
+  } else {
+    let max = 0;
+    for (let i = 0; i < N; i++) if (count[i] > max) max = count[i];
+    const lm = Math.log1p(max || 1);
+    for (let i = 0; i < N; i++) v[i] = m.scale === "log" ? Math.log1p(count[i]) / lm : count[i] / (max || 1);
+  }
+  const rgba = new Uint8ClampedArray(N * 4);
+  for (let i = 0; i < N; i++) {
+    rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 255 * v[i];
+    rgba[i * 4 + 3] = 255;
+  }
+  postMessage({ id: m.id, W, rgba: rgba.buffer }, [rgba.buffer]);
+}
+
+self.onmessage = (e) => {
+  const m = e.data;
+  if (m.type === "points") { latest = m.id; makePoints(m); }
+  else if (m.type === "stop") latest = 0;
+  else if (m.type === "thumb") thumb(m);
+};
+</script>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const PHI = (1 + Math.sqrt(5)) / 2;
+
+// ---------- shapes ----------
+const signs = (pts) => {
+  // every sign combination of each point, without repeats
+  const out = new Map();
+  for (const p of pts) {
+    for (let m = 0; m < 8; m++) {
+      const q = p.map((x, i) => (m >> i) & 1 ? -x : x);
+      out.set(q.map((x) => x.toFixed(6)).join(","), q.map((x) => x || 0));
+    }
+  }
+  return [...out.values()];
+};
+const cyclic = (p) => [p, [p[1], p[2], p[0]], [p[2], p[0], p[1]]];
+
+// standing on a face, one corner up
+const TETRA = [[0, 1, 0], [Math.sqrt(8 / 9), -1 / 3, 0], [-Math.sqrt(2 / 9), -1 / 3, Math.sqrt(2 / 3)], [-Math.sqrt(2 / 9), -1 / 3, -Math.sqrt(2 / 3)]];
+const CUBE = signs([[1, 1, 1]]);
+const OCTA = signs(cyclic([1, 0, 0]));
+const ICOSA = signs(cyclic([0, 1, PHI]));
+const DODECA = signs([[1, 1, 1], ...cyclic([0, 1 / PHI, PHI])]);
+
+// Corners, and directions to the face centers (the corners of the dual solid).
+const SOLIDS = {
+  tetrahedron: { name: "Tetrahedron", v: TETRA, faces: TETRA.map((p) => p.map((x) => -x)) },
+  cube: { name: "Cube", v: CUBE, faces: OCTA },
+  octahedron: { name: "Octahedron", v: OCTA, faces: CUBE },
+  dodecahedron: { name: "Dodecahedron", v: DODECA, faces: ICOSA },
+  icosahedron: { name: "Icosahedron", v: ICOSA, faces: DODECA },
+};
+
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+// pairs of points at the shortest distance between any two
+function closestPairs(pts) {
+  let best = Infinity;
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) best = Math.min(best, dist(pts[i], pts[j]));
+  const pairs = [];
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) if (dist(pts[i], pts[j]) < best * (1 + 1e-6)) pairs.push([i, j]);
+  return pairs;
+}
+
+function shapeOf(s) {
+  const solid = SOLIDS[s.shape], base = solid.v;
+  const edges = closestPairs(base);
+  const v = base.map((p) => p.slice());
+  if (s.mid) for (const [i, j] of edges) v.push(base[i].map((x, k) => (x + base[j][k]) / 2));
+  if (s.faces) {
+    for (const d of solid.faces) {
+      const top = Math.max(...base.map((p) => dot(p, d)));
+      const face = base.filter((p) => dot(p, d) > top - 1e-6);
+      v.push([0, 1, 2].map((k) => face.reduce((t, p) => t + p[k], 0) / face.length));
+    }
+  }
+  if (s.center) v.push([0, 0, 0]);
+  const V = v.length;
+  // neighbors: vertices at the shortest distance between any two
+  const adj = new Uint8Array(V * V);
+  for (const [i, j] of closestPairs(v)) adj[i * V + j] = adj[j * V + i] = 1;
+  const R = Math.max(...v.flat().map(Math.abs));            // half the side of the bounding cube
+  const radius = Math.max(...v.map((p) => Math.hypot(...p))) / R;   // in those units
+  return { v, V, base, edges, adj, R, radius };
+}
+
+// The fractal's dimension: log(number of copies) / log(1 / scale). With a rule, the number
+// of copies is the growth rate of allowed paths (the largest eigenvalue of the allowed moves).
+function dimension(s, sh) {
+  const { V, adj } = sh;
+  const ok = (u, j) => !(s.rule === "norepeat" && j === u) && !(s.rule === "noneighbor" && adj[u * V + j]);
+  let x = new Float64Array(V).fill(1), grow = 0;
+  for (let it = 0; it < 200; it++) {
+    const y = new Float64Array(V);
+    for (let u = 0; u < V; u++) for (let j = 0; j < V; j++) if (ok(u, j)) y[u] += x[j];
+    const n = Math.max(...y);
+    if (!n) return 0;
+    grow = n / Math.max(...x);
+    x = y.map((v) => v / n);
+  }
+  return Math.min(3, Math.log(grow) / -Math.log(1 - 1 / s.jump));
+}
+
+// Dot size in pixels for n points made for a view at zoom zj (1 for the whole shape), drawn
+// at zoom zc. Flat fractals get the smallest dots; for ones that fill more of space, fewer
+// points land on the near side, so the dots grow until it closes up.
+function dotRaw(width, n, dim, zj = 1, zc = zj) {
+  return 0.55 * width * n ** (-1 / dim) * zj ** (1 - 2 / dim) * Math.sqrt(zc / zj);
+}
+function dotFor(width, n, dim, zj = 1, zc = zj) {
+  return dim > 0 ? Math.min(8, Math.max(1, dotRaw(width, n, dim, zj, zc))) : 1;
+}
+// Drawing only k of the n points (while the view moves): bigger dots, so about as much of
+// the shape is covered as with all of them and it does not turn darker.
+function dotPart(width, n, k, dim, zj, zc) {
+  const full = dotFor(width, n, dim, zj, zc);
+  if (k >= n || !(dim > 0)) return full;
+  const cover = Math.min(2, full / dotRaw(width, n, dim, zj, zc));
+  return Math.min(8, Math.max(full, dotRaw(width, k, dim, zj, zc) * cover));
+}
+
+function vertexColors(V) {
+  const out = new Float32Array(64 * 3);
+  for (let i = 0; i < V; i++) {
+    const h = i / V * 6, x = 1 - Math.abs((h % 2) - 1);
+    const [R, G, B] = h < 1 ? [1, x, 0] : h < 2 ? [x, 1, 0] : h < 3 ? [0, 1, x] : h < 4 ? [0, x, 1] : h < 5 ? [x, 0, 1] : [1, 0, x];
+    out[i * 3] = 0.25 + 0.75 * R; out[i * 3 + 1] = 0.25 + 0.75 * G; out[i * 3 + 2] = 0.25 + 0.75 * B;
+  }
+  return out;
+}
+
+// ---------- examples ----------
+const EXAMPLES = [
+  { name: "Sierpinski tetrahedron", shape: "tetrahedron", jump: 2 },
+  { name: "Menger sponge", shape: "cube", mid: true, jump: 1.5 },
+  { name: "Sierpinski octahedron", shape: "octahedron", jump: 2 },
+  { name: "Icosahedron flake", shape: "icosahedron", jump: +PHI.toFixed(4) },
+  { name: "Dodecahedron flake", shape: "dodecahedron", jump: +(1 / (1 - 1 / (2 + PHI))).toFixed(4) },
+  { name: "Cantor dust", shape: "cube", jump: 1.5 },
+  { name: "Vicsek cube", shape: "cube", center: true, jump: 1.5 },
+  { shape: "octahedron", jump: 1.8 },
+  { shape: "cube", faces: true, jump: 1.5 },
+  { shape: "cube", rule: "noneighbor", jump: 2 },
+  { shape: "icosahedron", rule: "noneighbor", jump: 1.8 },
+  { shape: "cube", mid: true, rule: "norepeat", jump: 1.5 },
+];
+
+const RULE_NAMES = { any: "", norepeat: "no repeats", noneighbor: "no neighbors" };
+function exampleName(e) {
+  if (e.name) return e.name;
+  const extras = [e.mid && "edge midpoints", e.faces && "face centers", e.center && "center"].filter(Boolean);
+  return [SOLIDS[e.shape].name + (extras.length ? " + " + extras.join(" + ") : ""), RULE_NAMES[e.rule || "any"], `jump ${e.jump}`]
+    .filter(Boolean).join(" · ");
+}
+
+const settingsOf = (e) => ({ shape: e.shape, mid: !!e.mid, faces: !!e.faces, center: !!e.center, rule: e.rule || "any", jump: e.jump });
+
+const state = Object.assign(settingsOf(EXAMPLES[0]), {
+  example: 0, points: matchMedia("(pointer: coarse)").matches ? 5000000 : 10000000, res: 1000,
+  color: "white", scale: "linear", exposure: 1, seed: 1,
+  look: "dots", spin: false, edges: false, depth: true,
+});
+
+// ---------- camera ----------
+const FOV = 30 * Math.PI / 180;
+const HOME = { yaw: 0.55, pitch: 0.42, roll: 0, zoom: 1, px: 0, py: 0 };
+const cam = { ...HOME };
+
+// column-major 4x4 matrices, as WebGL takes them, in double precision until they are sent
+function mul(a, b) {
+  const o = new Float64Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    let t = 0;
+    for (let k = 0; k < 4; k++) t += a[k * 4 + r] * b[c * 4 + k];
+    o[c * 4 + r] = t;
+  }
+  return o;
+}
+
+// the model-view and projection for a shape whose corners reach `radius`
+function matrices(radius, c) {
+  const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
+  const d = radius / Math.sin(FOV / 2) * 1.04;
+  // turn about the vertical axis, then tilt toward the viewer, then turn about the line of
+  // sight (only links from the projects page do that), then step back
+  const rot = new Float64Array([cy, sp * sy, -cp * sy, 0, 0, cp, sp, 0, sy, -sp * cy, cp * cy, 0, 0, 0, -d, 1]);
+  if (c.roll) {
+    const cr = Math.cos(c.roll), sr = Math.sin(c.roll);
+    for (let col = 0; col < 3; col++) {
+      const x = rot[col * 4], y = rot[col * 4 + 1];
+      rot[col * 4] = cr * x - sr * y;
+      rot[col * 4 + 1] = sr * x + cr * y;
+    }
+  }
+  const n = Math.max(0.01, d - radius * 1.1), f = d + radius * 1.1, t = 1 / Math.tan(FOV / 2);
+  const proj = new Float64Array([t, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]);
+  // zoom and move on the screen: x and y times the zoom, plus the pan
+  const zp = new Float64Array([c.zoom, 0, 0, 0, 0, c.zoom, 0, 0, 0, 0, 1, 0, c.px, c.py, 0, 1]);
+  const mvp = mul(proj, rot);
+  return { mv: rot, mvp, clip: mul(zp, mvp), d, n, f, t };
+}
+
+// the inverse of a turn followed by a move
+function rigidInverse(m) {
+  const o = new Float64Array(16);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) o[c * 4 + r] = m[r * 4 + c];
+  for (let r = 0; r < 3; r++) o[12 + r] = -(o[r] * m[12] + o[4 + r] * m[13] + o[8 + r] * m[14]);
+  o[15] = 1;
+  return o;
+}
+
+const sameCam = (a, b) => a.yaw === b.yaw && a.pitch === b.pitch && a.roll === b.roll && a.zoom === b.zoom && a.px === b.px && a.py === b.py;
+
+// Points of the whole shape are stored from 0 to 1 across its bounding cube (-1 to 1).
+const WHOLE = new Float64Array([2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, -1, -1, -1, 1]);
+
+// Points of a zoomed view are stored from 0 to 1 across the box around the view (in eye
+// coordinates, from the near side of the shape to the far side), which keeps them precise
+// however far it zooms. Returns that box and the matrix from it back to the shape.
+function viewFrame(c, radius) {
+  const { mv, d, t } = matrices(radius, c);
+  const e0 = d - radius, e1 = d + radius, k = c.zoom * t;
+  const xs = [], ys = [];
+  for (const e of [e0, e1]) for (const s of [-1, 1]) { xs.push(e * (s - c.px) / k); ys.push(e * (s - c.py) / k); }
+  const box = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), z0: -e1, z1: -e0 };
+  const B = new Float64Array([box.x1 - box.x0, 0, 0, 0, 0, box.y1 - box.y0, 0, 0, 0, 0, box.z1 - box.z0, 0, box.x0, box.y0, box.z0, 1]);
+  return { box, mv, d, t, model: mul(rigidInverse(mv), B) };
+}
+
+// ---------- WebGL ----------
+const canvas = $("view");
+const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: false });
+
+// Points: x, y, z from 0 to 1 across their box, and the vertex each one moved toward.
+// Brightness is 1 at the near side of the shape and 1 - u_fade at the far side.
+const POINT_VS = `#version 300 es
+layout(location = 0) in vec3 a_pos;
+layout(location = 1) in uint a_col;
+uniform mat4 u_mvp;     // from the box to the screen, zoom included
+uniform vec4 u_depth;   // from the box to the distance from the eye
+uniform float u_near, u_span, u_fade, u_gain, u_size;
+uniform bool u_color;
+uniform vec3 u_colors[64];
+out vec4 v_c;
+void main() {
+  vec4 p = vec4(a_pos, 1.0);
+  gl_Position = u_mvp * p;
+  gl_PointSize = u_size;
+  float t = clamp((dot(u_depth, p) - u_near) / u_span, 0.0, 1.0);
+  float w = (1.0 - u_fade * t) * u_gain;
+  v_c = vec4((u_color ? u_colors[a_col] : vec3(1.0)) * w, w);
+}`;
+// round dots with soft edges (u_round), or one whole pixel per point for counting
+const POINT_FS = `#version 300 es
+precision highp float;
+uniform bool u_round;
+uniform float u_size;
+in vec4 v_c;
+out vec4 o;
+void main() {
+  float a = 1.0;
+  if (u_round) {
+    a = clamp(u_size * 0.5 + 0.5 - length(gl_PointCoord - 0.5) * u_size, 0.0, 1.0);
+    if (a <= 0.0) discard;
+  }
+  o = v_c * a;
+}`;
+
+const FULL_VS = `#version 300 es
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+// largest count in each 4 x 4 block (from channel u_chan)
+const MAX_FS = `#version 300 es
+precision highp float;
+uniform highp sampler2D u_src;
+uniform ivec2 u_size;
+uniform int u_chan;
+out vec4 o;
+void main() {
+  ivec2 base = ivec2(gl_FragCoord.xy) * 4;
+  float m = 0.0;
+  for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
+    ivec2 q = base + ivec2(i, j);
+    if (q.x < u_size.x && q.y < u_size.y) m = max(m, texelFetch(u_src, q, 0)[u_chan]);
+  }
+  o = vec4(m);
+}`;
+// Grid counts to brightness, like the 2D explorer, then onto the screen: a screen pixel
+// smaller than a grid square blends the nearest squares, a bigger one averages the squares
+// it covers. Both in linear light, so resizing does not change how bright it looks.
+const GRID_FS = `#version 300 es
+precision highp float;
+uniform highp sampler2D u_acc, u_max;
+uniform bool u_log, u_color;
+uniform float u_exposure, u_unit, u_k;
+uniform ivec2 u_grid;
+out vec4 o;
+float top;
+vec3 cell(ivec2 q) {
+  vec4 a = texelFetch(u_acc, clamp(q, ivec2(0), u_grid - 1), 0) * u_unit;
+  float c = u_color ? a.a : a.r, v = 0.0;
+  if (c > 0.0 && top > 0.0) v = u_log ? log(1.0 + c) / log(1.0 + top) : c / top;
+  v = min(v * u_exposure, 1.0);
+  return pow(u_color ? a.rgb / max(a.a, 1e-6) * v : vec3(v), vec3(2.2));
+}
+void main() {
+  top = texelFetch(u_max, ivec2(0), 0).r * u_unit;
+  vec2 p = floor(gl_FragCoord.xy);
+  vec3 sum = vec3(0.0);
+  if (u_k <= 1.0) {
+    vec2 g = (p + 0.5) * u_k - 0.5, f = fract(g);
+    ivec2 b = ivec2(floor(g));
+    sum = mix(mix(cell(b), cell(b + ivec2(1, 0)), f.x), mix(cell(b + ivec2(0, 1)), cell(b + ivec2(1, 1)), f.x), f.y);
+  } else {
+    vec2 lo = p * u_k, hi = lo + u_k;
+    ivec2 a0 = ivec2(floor(lo)), a1 = ivec2(ceil(hi)) - 1;
+    float total = 0.0;
+    for (int j = 0; j < 5; j++) {
+      int y = a0.y + j;
+      if (y > a1.y) break;
+      float wy = min(hi.y, float(y + 1)) - max(lo.y, float(y));
+      for (int i = 0; i < 5; i++) {
+        int x = a0.x + i;
+        if (x > a1.x) break;
+        float w = (min(hi.x, float(x + 1)) - max(lo.x, float(x))) * wy;
+        sum += cell(ivec2(x, y)) * w;
+        total += w;
+      }
+    }
+    sum /= max(total, 1e-6);
+  }
+  o = vec4(pow(sum, vec3(1.0 / 2.2)), 1.0);
+}`;
+// the solid's edges (lines) and the game's vertices (round dots)
+const GUIDE_VS = `#version 300 es
+layout(location = 0) in vec3 a_pos;
+uniform mat4 u_mvp;
+uniform float u_size;
+void main() {
+  gl_Position = u_mvp * vec4(a_pos, 1.0);
+  gl_PointSize = u_size;
+}`;
+const GUIDE_FS = `#version 300 es
+precision highp float;
+uniform bool u_round;
+uniform float u_size;
+uniform vec4 u_rgba;
+out vec4 o;
+void main() {
+  float a = 1.0;
+  if (u_round) a = clamp(u_size * 0.5 + 0.5 - length(gl_PointCoord - 0.5) * u_size, 0.0, 1.0);
+  o = vec4(u_rgba.rgb, u_rgba.a * a);
+}`;
+
+let glx = null;   // programs, buffers and grid textures
+
+function program(vs, fs) {
+  const p = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+    gl.attachShader(p, sh);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {};
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) {
+    const name = gl.getActiveUniform(p, i).name.replace(/\[0\]$/, "");
+    u[name] = gl.getUniformLocation(p, name);
+  }
+  return { p, u };
+}
+
+function setupGL() {
+  // Glow counts add up in float textures where the browser allows it. Half floats stop
+  // counting exactly past 2048 hits; the 8-bit fallback tops out at 64.
+  const cbf = gl.getExtension("EXT_color_buffer_float");
+  const half = cbf || gl.getExtension("EXT_color_buffer_half_float");
+  const f32 = cbf && gl.getExtension("EXT_float_blend");
+  const kind = f32 ? [gl.R32F, gl.RGBA32F, gl.FLOAT] : half ? [gl.R16F, gl.RGBA16F, gl.HALF_FLOAT] : [gl.R8, gl.RGBA8, gl.UNSIGNED_BYTE];
+  glx = {
+    kind, unit: half ? 1 : 64,
+    points: program(POINT_VS, POINT_FS), max: program(FULL_VS, MAX_FS), grid: program(FULL_VS, GRID_FS),
+    guide: program(GUIDE_VS, GUIDE_FS),
+    vao: gl.createVertexArray(), vbo: gl.createBuffer(), cap: 0, count: 0, job: null,
+    prevVao: gl.createVertexArray(), prevVbo: gl.createBuffer(), prevCap: 0, prevCount: 0, prevOk: false,
+    lineVao: gl.createVertexArray(), lineVbo: gl.createBuffer(), lineCount: 0,
+    vertVao: gl.createVertexArray(), vertVbo: gl.createBuffer(), vertCount: 0,
+    empty: gl.createVertexArray(), targets: null, key: "",
+  };
+  for (const [vao, vbo] of [[glx.vao, glx.vbo], [glx.prevVao, glx.prevVbo]]) {
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.UNSIGNED_SHORT, true, 8, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_SHORT, 8, 6);
+  }
+  for (const [vao, vbo] of [[glx.lineVao, glx.lineVbo], [glx.vertVao, glx.vertVbo]]) {
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
+  }
+  gl.bindVertexArray(null);
+}
+
+function texture(w, h, internal, format, type) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, null);
+  for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+  for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  return { t, fb, w, h };
+}
+
+// The grid for the glow look, at the chosen resolution (one channel for white, four with
+// vertex colors), then smaller ones for finding the largest count.
+function gridTargets() {
+  const color = state.color === "vertex", key = state.res + (color ? "c" : "w");
+  if (glx.key === key) return glx.targets;
+  if (glx.targets) for (const x of glx.targets) { gl.deleteTexture(x.t); gl.deleteFramebuffer(x.fb); }
+  const [one, four, type] = glx.kind;
+  let w = state.res;
+  const list = [color ? texture(w, w, four, gl.RGBA, type) : texture(w, w, one, gl.RED, type)];
+  while (w > 1) { w = Math.ceil(w / 4); list.push(texture(w, w, one, gl.RED, type)); }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  glx.targets = list;
+  glx.key = key;
+  return list;
+}
+
+function drawPoints(part, C, size, gain, round) {
+  const P = glx.points, sh = current;
+  const mvp = mul(C.clip, part.model), mv = mul(C.mv, part.model);
+  gl.useProgram(P.p);
+  gl.uniformMatrix4fv(P.u.u_mvp, false, Float32Array.from(mvp));
+  gl.uniform4f(P.u.u_depth, -mv[2], -mv[6], -mv[10], -mv[14]);
+  gl.uniform1f(P.u.u_near, C.d - sh.radius);
+  gl.uniform1f(P.u.u_span, 2 * sh.radius);
+  gl.uniform1f(P.u.u_fade, state.depth ? 0.7 : 0);
+  gl.uniform1f(P.u.u_gain, gain);
+  gl.uniform1f(P.u.u_size, size);
+  gl.uniform1i(P.u.u_round, round ? 1 : 0);
+  gl.uniform1i(P.u.u_color, state.color === "vertex" ? 1 : 0);
+  gl.uniform3fv(P.u.u_colors, sh.colors);
+  gl.bindVertexArray(part.vao);
+  gl.drawArrays(gl.POINTS, 0, part.n);
+}
+
+// What to draw, at most `limit` points: the points of the last job, and while the view moves
+// or a zoomed view is still coming in, the whole-shape preview behind them, so no part of the
+// view is left empty.
+function parts(limit) {
+  const job = glx.job, out = [];
+  if (!job) return out;
+  const zj = job.view ? job.cam.zoom : 1, W = canvas.width, dim = current.dim;
+  const ready = !job.view || (glx.count >= job.total && sameCam(job.cam, cam));
+  let left = limit;
+  if (!ready && glx.prevCount) {
+    const n = Math.min(glx.prevCount, Math.max(Math.ceil(limit * 0.3), limit - glx.count));
+    const main = job.view && glx.count ? dotFor(W, glx.count, dim, zj, cam.zoom) : 8;
+    out.push({ vao: glx.prevVao, model: WHOLE, n, size: Math.min(dotPart(W, glx.prevCount, n, dim, 1, cam.zoom), Math.max(2, main)) });
+    left -= n;
+  }
+  const n = Math.min(glx.count, Math.max(0, left));
+  if (n) out.push({ vao: glx.vao, model: job.model, n, size: dotPart(W, glx.count, n, dim, zj, cam.zoom) });
+  return out;
+}
+
+// Draws at most `limit` points (all of them unless the view is moving).
+function draw(limit = Infinity) {
+  if (!glx || !current) return;
+  const C = matrices(current.radius, cam), list = parts(limit);
+  if (state.look === "glow") drawGlow(C, list);
+  else drawDots(C, list);
+  drawGuides(C);
+}
+
+// Dots: each point a round dot. Where dots overlap the brightest shows, which with depth
+// shading is the nearest one.
+function drawDots(C, list) {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  if (!list.length) return;
+  gl.enable(gl.BLEND);
+  gl.blendEquation(gl.MAX);
+  gl.blendFunc(gl.ONE, gl.ONE);
+  for (const part of list) drawPoints(part, C, part.size, state.exposure, true);
+  gl.blendEquation(gl.FUNC_ADD);
+  gl.disable(gl.BLEND);
+}
+
+function drawGlow(C, list) {
+  const targets = gridTargets(), [acc] = targets;
+
+  // 1. count the points in each grid square
+  gl.bindFramebuffer(gl.FRAMEBUFFER, acc.fb);
+  gl.viewport(0, 0, acc.w, acc.h);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  if (list.length) {
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    for (const part of list) drawPoints(part, C, 1, 1 / glx.unit, false);
+    gl.disable(gl.BLEND);
+  }
+
+  // 2. the largest count, by shrinking 4 x 4 at a time down to one square
+  const M = glx.max;
+  gl.useProgram(M.p);
+  gl.bindVertexArray(glx.empty);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.uniform1i(M.u.u_src, 0);
+  for (let i = 1; i < targets.length; i++) {
+    const src = targets[i - 1], dst = targets[i];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb);
+    gl.viewport(0, 0, dst.w, dst.h);
+    gl.bindTexture(gl.TEXTURE_2D, src.t);
+    gl.uniform2i(M.u.u_size, src.w, src.h);
+    gl.uniform1i(M.u.u_chan, i === 1 && state.color === "vertex" ? 3 : 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  // 3. counts to brightness, resized onto the screen
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  const G = glx.grid;
+  gl.useProgram(G.p);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, acc.t);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, targets[targets.length - 1].t);
+  gl.uniform1i(G.u.u_acc, 0);
+  gl.uniform1i(G.u.u_max, 1);
+  gl.uniform1i(G.u.u_log, state.scale === "log" ? 1 : 0);
+  gl.uniform1i(G.u.u_color, state.color === "vertex" ? 1 : 0);
+  gl.uniform1f(G.u.u_exposure, state.exposure);
+  gl.uniform1f(G.u.u_unit, glx.unit);
+  gl.uniform1f(G.u.u_k, acc.w / canvas.width);
+  gl.uniform2i(G.u.u_grid, acc.w, acc.h);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.activeTexture(gl.TEXTURE0);
+}
+
+function drawGuides(C) {
+  if (!state.edges) return;
+  const L = glx.guide, dpr = window.devicePixelRatio || 1;
+  gl.useProgram(L.p);
+  gl.uniformMatrix4fv(L.u.u_mvp, false, Float32Array.from(C.clip));
+  gl.enable(gl.BLEND);
+  gl.blendEquation(gl.FUNC_ADD);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.uniform1i(L.u.u_round, 0);
+  gl.uniform4f(L.u.u_rgba, 0.63, 0.78, 0.88, 0.4);
+  gl.bindVertexArray(glx.lineVao);
+  gl.drawArrays(gl.LINES, 0, glx.lineCount);
+  gl.uniform1i(L.u.u_round, 1);
+  gl.uniform1f(L.u.u_size, 8 * dpr);
+  gl.uniform4f(L.u.u_rgba, 0.7, 0.85, 0.95, 0.95);
+  gl.bindVertexArray(glx.vertVao);
+  gl.drawArrays(gl.POINTS, 0, glx.vertCount);
+  gl.disable(gl.BLEND);
+  gl.bindVertexArray(null);
+}
+
+// While the view moves (turning, zooming, spinning, points still arriving) each frame draws
+// only as many points as keep it smooth; the first points of the game are a fair sample of
+// all of them. Shortly after it stops, every point is drawn.
+const coarse = matchMedia("(pointer: coarse)").matches;
+let budget = coarse ? 2e6 : 5e6;
+let frameAsked = false, lastFrame = 0, lastDraw = 0, settleTimer = 0, busyUntil = 0, loading = false;
+
+function redraw() {
+  if (frameAsked) return;
+  frameAsked = true;
+  requestAnimationFrame(frame);
+}
+// call when the view changed: draw lightly now, fully once it has been still for a moment
+function nudge() {
+  busyUntil = performance.now() + 150;
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(() => { if (!pointers.size) newViewIfNeeded(); redraw(); }, 170);
+  redraw();
+}
+const isMoving = () => loading || state.spin || pointers.size > 0 || performance.now() < busyUntil;
+
+function frame(t) {
+  frameAsked = false;
+  const dt = lastFrame ? Math.min(0.1, (t - lastFrame) / 1000) : 0;
+  lastFrame = t;
+  if (state.spin && !pointers.size) cam.yaw += dt * 0.3;
+  const moving = isMoving();
+  // frames that come slower than the screen means the GPU is behind: draw fewer points
+  const gap = t - lastDraw;
+  if (moving && gap < 150) {
+    if (gap > 40) budget = Math.max(3e5, budget * 0.8);
+    else if (gap < 22) budget = Math.min(1e8, budget * 1.05);
+  }
+  lastDraw = t;
+  draw(moving ? Math.round(budget) : Infinity);
+  if (state.spin) redraw();
+  else lastFrame = 0;
+}
+
+// ---------- points ----------
+const worker = gl ? new Worker(URL.createObjectURL(new Blob([$("worker-src").textContent], { type: "text/javascript" }))) : null;
+let jobId = 0, current = null, lastMs = null;
+
+// right side of the status line: the zoom, then how long the points took
+function statusRight() {
+  const z = cam.zoom !== 1 ? "×" + (cam.zoom < 10 ? +cam.zoom.toFixed(1) : Math.round(cam.zoom)) : "";
+  $("status-r").textContent = [z, lastMs == null ? "" : `${Math.round(lastMs)} ms`].filter(Boolean).join(" · ");
+}
+
+function jobMessage(s, sh) {
+  return {
+    verts: Float64Array.from(sh.v.flat()), V: sh.V, R: sh.R, adj: sh.adj,
+    jump: s.jump, rule: s.rule, seed: s.seed,
+  };
+}
+
+// Zoomed in at least this far, the points are made again for each view once it stops moving.
+const VIEW_ZOOM = 1.5;
+const PREVIEW = 2e6;
+
+// Builds the shape and starts a new set of points.
+function generate() {
+  current = shapeOf(state);
+  current.colors = vertexColors(current.V);
+  current.dim = dimension(state, current);
+  if (!reserve(state.points)) return;
+  // the edges of the solid itself, in the same units as the points
+  const lines = new Float32Array(current.edges.length * 6);
+  current.edges.forEach(([i, j], k) => {
+    for (let a = 0; a < 3; a++) { lines[k * 6 + a] = current.base[i][a] / current.R; lines[k * 6 + 3 + a] = current.base[j][a] / current.R; }
+  });
+  gl.bindBuffer(gl.ARRAY_BUFFER, glx.lineVbo);
+  gl.bufferData(gl.ARRAY_BUFFER, lines, gl.STATIC_DRAW);
+  glx.lineCount = current.edges.length * 2;
+  // every vertex the game picks from, extras included
+  gl.bindBuffer(gl.ARRAY_BUFFER, glx.vertVbo);
+  gl.bufferData(gl.ARRAY_BUFFER, Float32Array.from(current.v.flat().map((x) => x / current.R)), gl.STATIC_DRAW);
+  glx.vertCount = current.V;
+  glx.prevOk = false;
+  glx.prevCount = 0;
+  startJob();
+}
+
+// Room on the graphics card for n points (and the preview). If there is not enough, steps
+// down to fewer points and says so.
+function reserve(n) {
+  const sizes = [...$("points").options].map((o) => +o.value).filter((v) => v < n).reverse();
+  gl.bindBuffer(gl.ARRAY_BUFFER, glx.vbo);
+  if (glx.cap !== n * 8) {
+    gl.bufferData(gl.ARRAY_BUFFER, n * 8, gl.STATIC_DRAW);
+    if (gl.getError() === gl.OUT_OF_MEMORY) {
+      gl.bufferData(gl.ARRAY_BUFFER, 8, gl.STATIC_DRAW);
+      glx.cap = 0;
+      if (!sizes.length) { $("status-l").textContent = "Not enough graphics memory."; return false; }
+      state.points = sizes[0];
+      syncUI();
+      return reserve(state.points);
+    }
+    glx.cap = n * 8;
+  }
+  const p = Math.min(n, PREVIEW) * 8;
+  gl.bindBuffer(gl.ARRAY_BUFFER, glx.prevVbo);
+  if (glx.prevCap !== p) { gl.bufferData(gl.ARRAY_BUFFER, p, gl.STATIC_DRAW); glx.prevCap = p; glx.prevOk = false; glx.prevCount = 0; }
+  return true;
+}
+
+// Starts making points: for the whole shape, or zoomed in, for the current view only.
+function startJob() {
+  const view = cam.zoom >= VIEW_ZOOM;
+  jobId++;
+  const job = { view, cam: { ...cam }, total: state.points, model: WHOLE };
+  const msg = { type: "points", id: jobId, points: state.points, radius: current.radius, ...jobMessage(state, current) };
+  if (view) {
+    const f = viewFrame(cam, current.radius);
+    job.model = f.model;
+    msg.view = { mv: f.mv, box: f.box, d: f.d, t: f.t, zoom: cam.zoom, px: cam.px, py: cam.py };
+    if (!glx.prevOk) { msg.preview = Math.min(state.points, PREVIEW); glx.prevCount = 0; }
+  }
+  glx.job = job;
+  glx.count = 0;
+  loading = true;
+  lastMs = null;
+  statusRight();
+  $("status").dataset.state = "running";
+  $("status-l").textContent = "Drawing…";
+  worker.postMessage(msg);
+  redraw();
+}
+
+// Once the view stops: zoomed in, make points for it if they were made for another view;
+// zoomed back out, make them for the whole shape again.
+function newViewIfNeeded() {
+  const job = glx && glx.job;
+  if (!job || !current) return;
+  if (cam.zoom >= VIEW_ZOOM ? !job.view || !sameCam(job.cam, cam) : job.view) startJob();
+}
+
+function stuckText() {
+  // with No neighbors, a vertex whose only allowed pick is itself traps the point there
+  const { V, adj } = current;
+  if (state.rule !== "noneighbor") return "";
+  for (let u = 0; u < V; u++) {
+    let free = 0;
+    for (let j = 0; j < V; j++) if (j !== u && !adj[u * V + j]) free++;
+    if (free) return "";
+  }
+  return "Every other vertex is a neighbor here, so the point never leaves its corner.";
+}
+
+function onPoints(e) {
+  const m = e.data;
+  if (m.id !== jobId) return;
+  if (m.target === "preview") {
+    gl.bindBuffer(gl.ARRAY_BUFFER, glx.prevVbo);
+    gl.bufferSubData(gl.ARRAY_BUFFER, m.offset * 8, new Uint16Array(m.data, 0, m.count * 4));
+    glx.prevCount = m.offset + m.count;
+    glx.prevOk = glx.prevCount >= m.total;
+    redraw();
+    return;
+  }
+  if (m.count) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, glx.vbo);
+    gl.bufferSubData(gl.ARRAY_BUFFER, m.offset * 8, new Uint16Array(m.data, 0, m.count * 4));
+  }
+  glx.count = m.offset + m.count;
+  glx.job.total = m.total;
+  const done = glx.count >= m.total;
+  $("status").dataset.state = done ? "done" : "running";
+  const stuck = done && stuckText();
+  if (stuck) $("status-l").innerHTML = `<span class="warn">${stuck}</span>`;
+  else if (done && !m.total) $("status-l").textContent = "No points in this view.";
+  else $("status-l").textContent = done ? `${m.total.toLocaleString()} points${glx.job.view ? " in view" : ""}` : `Drawing… ${Math.round(glx.count / m.total * 100)}%`;
+  if (done) { lastMs = m.ms; statusRight(); }
+  loading = !done;
+  redraw();
+}
+
+// ---------- view size ----------
+// The canvas has one pixel per screen pixel, so points are single sharp dots.
+function watchSize() {
+  const ro = new ResizeObserver(([e]) => {
+    const est = e.contentRect.width * (window.devicePixelRatio || 1);
+    const box = e.devicePixelContentBoxSize && e.devicePixelContentBoxSize[0];
+    const d = box && Math.abs(box.inlineSize - est) <= 1 ? box.inlineSize : Math.round(est);
+    if (!d || d === canvas.width) return;
+    canvas.width = canvas.height = d;
+    draw();
+  });
+  try { ro.observe(canvas, { box: "device-pixel-content-box" }); } catch { ro.observe(canvas); }
+}
+
+// ---------- turning and zooming ----------
+const square = $("square");
+const pointers = new Map();
+const clampZoom = (z) => Math.min(10000, Math.max(0.5, z));
+
+// How far the shape's center may be from the view's center (1 is the edge): 0.2 at first,
+// and zoomed in, as far as keeps the shape over the middle of the view (its outline is about
+// 0.93 times the zoom from its center). So it never moves off screen, but any part of it can
+// be zoomed into.
+const panLimit = (z) => Math.max(0.2, 0.93 * z - 0.73);
+
+function moved() {
+  const lim = panLimit(cam.zoom);
+  cam.px = Math.max(-lim, Math.min(lim, cam.px));
+  cam.py = Math.max(-lim, Math.min(lim, cam.py));
+  $("view-reset").hidden = false;
+  statusRight();
+  nudge();
+}
+
+// zooms by z keeping the point at screen position (nx, ny), from -1 to 1, in place
+function zoomAt(nx, ny, z) {
+  const z2 = clampZoom(cam.zoom * z), k = z2 / cam.zoom;
+  cam.px = nx - (nx - cam.px) * k;
+  cam.py = ny - (ny - cam.py) * k;
+  cam.zoom = z2;
+  moved();
+}
+
+function resetView() {
+  Object.assign(cam, HOME);
+  $("view-reset").hidden = true;
+  statusRight();
+  nudge();
+}
+
+function bindView() {
+  const rect = () => square.getBoundingClientRect();
+  const ndc = (x, y) => { const r = rect(); return [((x - r.left) / r.width) * 2 - 1, 1 - ((y - r.top) / r.height) * 2]; };
+
+  square.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    let dy = e.deltaY;
+    if (e.deltaMode === 1) dy *= 16;
+    else if (e.deltaMode === 2) dy *= rect().height;
+    zoomAt(...ndc(e.clientX, e.clientY), Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.002)));
+  }, { passive: false });
+
+  // One pointer turns the shape (or moves it with shift or the right button); two move and pinch.
+  let panning = false;
+  const info = () => {
+    const p = [...pointers.values()].slice(0, 2);
+    return { x: p.reduce((t, q) => t + q.x, 0) / p.length, y: p.reduce((t, q) => t + q.y, 0) / p.length, dist: p.length > 1 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0 };
+  };
+  square.addEventListener("contextmenu", (e) => e.preventDefault());
+  square.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button")) return;
+    try { square.setPointerCapture(e.pointerId); } catch {}
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    panning = e.shiftKey || e.button === 1 || e.button === 2;
+    square.classList.add("dragging");
+  });
+  square.addEventListener("pointermove", (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    const a = info();
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const b = info(), r = rect();
+    if (pointers.size > 1) {
+      const [ax, ay] = ndc(a.x, a.y), [bx, by] = ndc(b.x, b.y);
+      cam.px += bx - ax; cam.py += by - ay;
+      if (a.dist > 0 && b.dist > 0) { zoomAt(bx, by, b.dist / a.dist); return; }
+    } else if (panning) {
+      cam.px += (b.x - a.x) / r.width * 2;
+      cam.py -= (b.y - a.y) / r.height * 2;
+    } else {
+      // a drag across the whole view turns it about 1.4 times
+      cam.yaw += (b.x - a.x) / r.width * 9;
+      cam.pitch = Math.max(-1.55, Math.min(1.55, cam.pitch + (b.y - a.y) / r.height * 9));
+    }
+    moved();
+  });
+  const end = (e) => {
+    if (!pointers.delete(e.pointerId)) return;
+    if (!pointers.size) { square.classList.remove("dragging"); nudge(); }
+  };
+  square.addEventListener("pointerup", end);
+  square.addEventListener("pointercancel", end);
+  square.addEventListener("dblclick", (e) => { if (!e.target.closest("button")) zoomAt(...ndc(e.clientX, e.clientY), e.shiftKey ? 0.5 : 2); });
+
+  square.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "+" || e.key === "=") zoomAt(0, 0, 1.5);
+    else if (e.key === "-" || e.key === "_") zoomAt(0, 0, 1 / 1.5);
+    else if (e.key === "0") resetView();
+    else if (e.key === "ArrowLeft") { cam.yaw -= 0.15; moved(); }
+    else if (e.key === "ArrowRight") { cam.yaw += 0.15; moved(); }
+    else if (e.key === "ArrowUp") { cam.pitch = Math.max(-1.55, cam.pitch - 0.15); moved(); }
+    else if (e.key === "ArrowDown") { cam.pitch = Math.min(1.55, cam.pitch + 0.15); moved(); }
+    else return;
+    e.preventDefault();
+  });
+  $("view-reset").addEventListener("click", resetView);
+}
+
+// ---------- "?" tips ----------
+const tip = document.createElement("div");
+tip.id = "tip";
+tip.setAttribute("role", "tooltip");
+tip.hidden = true;
+let tipOwner = null;
+
+function placeTip() {
+  const r = tipOwner.getBoundingClientRect();
+  tip.style.left = tip.style.top = "0px";
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2)) + "px";
+  tip.style.top = (r.bottom + 6 + h > innerHeight - 8 ? r.top - h - 6 : r.bottom + 6) + "px";
+}
+function openTip(b) {
+  closeTip();
+  tipOwner = b;
+  tip.textContent = b.dataset.tip;
+  tip.hidden = false;
+  b.setAttribute("aria-expanded", "true");
+  b.setAttribute("aria-describedby", "tip");
+  placeTip();
+}
+function closeTip() {
+  if (!tipOwner) return;
+  tipOwner.removeAttribute("aria-expanded");
+  tipOwner.removeAttribute("aria-describedby");
+  tipOwner = null;
+  tip.hidden = true;
+}
+function refreshTip() { if (tipOwner) { tip.textContent = tipOwner.dataset.tip; placeTip(); } }
+function bindTips() {
+  document.body.appendChild(tip);
+  for (const b of document.querySelectorAll(".info")) {
+    b.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") openTip(b); });
+    b.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse" && tipOwner === b) closeTip(); });
+    b.addEventListener("focus", () => openTip(b));
+    b.addEventListener("blur", () => { if (tipOwner === b) closeTip(); });
+    // A tap focuses the button first, which opens the tip, so a tap toggles from the
+    // state before it began.
+    let openAtDown = false;
+    b.addEventListener("pointerdown", () => { openAtDown = tipOwner === b; });
+    b.addEventListener("click", (e) => {
+      e.preventDefault();
+      if (e.pointerType === "mouse") openTip(b);
+      else if (e.detail ? openAtDown : tipOwner === b) closeTip();
+      else openTip(b);
+    });
+  }
+  document.addEventListener("pointerdown", (e) => { if (tipOwner && !e.target.closest(".info")) closeTip(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeTip(); });
+  document.querySelector(".panel").addEventListener("scroll", closeTip, { passive: true });
+  addEventListener("scroll", closeTip, { passive: true });
+}
+
+// ---------- controls ----------
+const pct = (x) => (x * 100).toFixed(x * 100 < 10 ? 2 : 1) + "%";
+// the jump as entered, up to 10 decimals
+const fmtJump = (x) => String(+x.toFixed(10));
+
+function ruleText() {
+  const move = `move 1/${fmtJump(state.jump)} (${pct(1 / state.jump)}) of the way to it`;
+  if (state.rule === "norepeat") return `Pick a vertex at random, but never the same one twice in a row, and ${move}.`;
+  if (state.rule === "noneighbor") return `Pick a vertex at random, but never a neighbor of the last one (a vertex at the shortest distance from it), and ${move}.`;
+  return `Pick any vertex at random and ${move}. Plot the point and repeat.`;
+}
+
+function syncUI() {
+  for (const r of document.querySelectorAll('input[name="rule"]')) r.checked = r.value === state.rule;
+  $("shape").value = state.shape;
+  $("mid").checked = state.mid;
+  $("faces").checked = state.faces;
+  $("center").checked = state.center;
+  $("jump").value = $("jump-r").value = state.jump;
+  $("points").value = state.points;
+  $("color").value = state.color;
+  $("look").value = state.look;
+  $("glow-fields").hidden = state.look !== "glow";
+  $("res").value = state.res;
+  $("spin").checked = state.spin;
+  $("edges").checked = state.edges;
+  $("depth").checked = state.depth;
+  $("scale").value = state.scale;
+  $("exposure").value = state.exposure;
+  $("exposure-out").textContent = `×${state.exposure.toFixed(2)}`;
+  $("seed").value = state.seed;
+  $("rule-info").dataset.tip = ruleText();
+  $("jump-info").dataset.tip = `Each step moves 1/${fmtJump(state.jump)} (${pct(1 / state.jump)}) of the way to the picked vertex.`;
+  refreshTip();
+  const btns = $("gallery").children;
+  for (let i = 0; i < btns.length; i++) btns[i].setAttribute("aria-pressed", String(i === state.example));
+  $("example-name").textContent = state.example == null ? "Your own settings" : exampleName(EXAMPLES[state.example]);
+}
+
+// shapeChange: the points themselves change, so the example no longer applies
+function changed(shapeChange) {
+  if (shapeChange) state.example = null;
+  syncUI();
+  generate();
+}
+
+function loadExample(i) {
+  Object.assign(state, settingsOf(EXAMPLES[i]), { example: i });
+  syncUI();
+  generate();
+}
+
+const THUMB_POINTS = 200000;
+function buildGallery() {
+  EXAMPLES.forEach((e, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "thumb";
+    b.title = exampleName(e);
+    b.setAttribute("aria-label", exampleName(e));
+    const c = document.createElement("canvas");
+    b.appendChild(c);
+    b.addEventListener("click", () => loadExample(i));
+    $("gallery").appendChild(b);
+  });
+}
+
+// Draws the thumbnails one at a time in their own worker, through the starting camera.
+let thumbWorker = null;
+function renderThumbs() {
+  if (thumbWorker) thumbWorker.terminate();
+  const tw = thumbWorker = new Worker(URL.createObjectURL(new Blob([$("worker-src").textContent], { type: "text/javascript" })));
+  const btns = $("gallery").children;
+  const W = Math.max(32, Math.round(btns[0].firstChild.getBoundingClientRect().width * (window.devicePixelRatio || 1)));
+  let i = 0;
+  const next = () => {
+    if (i >= EXAMPLES.length) { tw.terminate(); thumbWorker = null; return; }
+    const s = Object.assign(settingsOf(EXAMPLES[i]), { seed: 1 });
+    const sh = shapeOf(s), mx = matrices(sh.radius, HOME);
+    tw.postMessage({ type: "thumb", id: i, W, points: THUMB_POINTS, look: state.look, scale: state.scale, depth: state.depth,
+      dot: dotFor(W, THUMB_POINTS, dimension(s, sh)), mvp: mx.mvp, dist: mx.d, rad: sh.radius, ...jobMessage(s, sh) });
+  };
+  tw.onmessage = (e) => {
+    const m = e.data;
+    const c = btns[m.id].firstChild;
+    c.width = c.height = m.W;
+    c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(m.rgba), m.W, m.W), 0, 0);
+    i++;
+    next();
+  };
+  next();
+}
+
+function slug(text) { return text.toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/^-|-$/g, ""); }
+
+function save() {
+  draw();   // every point, read back in the same task before the browser clears the canvas
+  const what = state.example == null ? exampleName(state) : exampleName(EXAMPLES[state.example]);
+  canvas.toBlob((blob) => {
+    if (!blob) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `chaos-game-3d-${slug(what)}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }, "image/png");
+}
+
+function init() {
+  readLink();
+  buildGallery();
+  bindTips();
+  syncUI();
+  if (!gl) {
+    $("nogl").hidden = false;
+    $("status-l").textContent = "WebGL 2 is not available";
+    return;
+  }
+  setupGL();
+  worker.onmessage = onPoints;
+
+  for (const r of document.querySelectorAll('input[name="rule"]')) r.addEventListener("change", () => { state.rule = r.value; changed(true); });
+  $("shape").addEventListener("change", (e) => { state.shape = e.target.value; changed(true); });
+  for (const k of ["mid", "faces", "center"]) $(k).addEventListener("change", (e) => { state[k] = e.target.checked; changed(true); });
+  const setJump = (v) => { const x = parseFloat(v); if (Number.isFinite(x)) { state.jump = Math.min(10, Math.max(1.01, x)); changed(true); } };
+  $("jump-r").addEventListener("input", (e) => setJump(e.target.value));
+  $("jump").addEventListener("change", (e) => setJump(e.target.value));
+  $("points").addEventListener("change", (e) => { state.points = +e.target.value; changed(false); });
+  $("seed").addEventListener("change", (e) => { const x = parseInt(e.target.value, 10); if (Number.isFinite(x)) { state.seed = Math.max(0, x); changed(false); } });
+  $("reseed").addEventListener("click", () => { state.seed = Math.floor(Math.random() * 1e6); changed(false); });
+  $("color").addEventListener("change", (e) => { state.color = e.target.value; syncUI(); redraw(); });
+  $("look").addEventListener("change", (e) => { state.look = e.target.value; syncUI(); redraw(); renderThumbs(); });
+  $("res").addEventListener("change", (e) => { state.res = +e.target.value; redraw(); });
+  $("scale").addEventListener("change", (e) => { state.scale = e.target.value; syncUI(); redraw(); if (state.look === "glow") renderThumbs(); });
+  $("exposure").addEventListener("input", (e) => { state.exposure = +e.target.value; syncUI(); redraw(); });
+  $("edges").addEventListener("change", (e) => { state.edges = e.target.checked; redraw(); });
+  $("depth").addEventListener("change", (e) => { state.depth = e.target.checked; redraw(); if (state.look !== "glow") renderThumbs(); });
+  $("spin").addEventListener("change", (e) => { state.spin = e.target.checked; nudge(); });
+
+  const crossFramed = (() => { try { return window.top !== window.self && !window.top.location.href; } catch { return true; } })();
+  if (!crossFramed) {
+    $("save-field").hidden = false;
+    $("save").addEventListener("click", save);
+  }
+
+  bindView();
+  const w = Math.round(canvas.getBoundingClientRect().width * (window.devicePixelRatio || 1)) || 800;
+  canvas.width = canvas.height = w;
+  watchSize();
+  generate();
+  renderThumbs();
+}
+
+// Settings from the address, as the projects page sends them, for example
+// ?shape=cube&mid=1&rule=any&jump=1.5&yaw=0.6&pitch=0.4&roll=0.2 (angles in radians, as in
+// matrices()).
+// Anything missing or unreadable is left as it is. A link that sets the shape or rule starts
+// from a plain solid, not the first example.
+function readLink() {
+  const q = new URLSearchParams(location.search);
+  const num = (k, lo, hi) => {
+    if (!q.has(k)) return undefined;
+    const x = Number(q.get(k));
+    return Number.isFinite(x) && x >= lo && x <= hi ? x : undefined;
+  };
+  const flag = (k) => (q.get(k) === "1" ? true : q.get(k) === "0" ? false : undefined);
+  const set = {
+    shape: SOLIDS[q.get("shape")] && Object.hasOwn(SOLIDS, q.get("shape")) ? q.get("shape") : undefined,
+    mid: flag("mid"), faces: flag("faces"), center: flag("center"),
+    rule: ["any", "norepeat", "noneighbor"].includes(q.get("rule")) ? q.get("rule") : undefined,
+    jump: num("jump", 1.01, 10),
+  };
+  for (const k in set) if (set[k] === undefined) delete set[k];
+  if (Object.keys(set).length) Object.assign(state, settingsOf({ shape: "tetrahedron", jump: 2 }), set, { example: null });
+  const seed = num("seed", 0, 2 ** 32);
+  if (Number.isInteger(seed)) state.seed = seed;
+  // pitch is held short of straight up or down, as when turning by hand
+  const yaw = num("yaw", -1e3, 1e3), pitch = num("pitch", -2, 2), roll = num("roll", -1e3, 1e3);
+  if (yaw !== undefined) cam.yaw = yaw;
+  if (pitch !== undefined) cam.pitch = Math.max(-1.55, Math.min(1.55, pitch));
+  if (roll !== undefined) cam.roll = roll;
+  if (yaw !== undefined || pitch !== undefined || roll !== undefined) $("view-reset").hidden = false;
+}
+
+init();
+</script>
+</body>
+</html>
