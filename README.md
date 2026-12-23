@@ -14,6 +14,10 @@ is https://github.com/0danylo/chaos-game.
   shows, which with depth shading is the nearest. Glow counts the points in each square of a grid
   (500 to 2000 squares across), with linear or log brightness, then scales the grid to the
   screen. Depth shading dims points toward the back in both.
+- **Outlines** (Dots only): the nearest dot wins each pixel, and a pixel turns black where the
+  pixels around it show points well in front of it (15 pixel widths or more in depth), so edges
+  and holes get a thin black line. Pixels with nearer points most of the way around are gaps
+  between the points of a surface and take their color instead.
 - **Points:** 1 to 50 million (10 million at first, 5 million on phones). If the graphics card
   runs out of memory, it steps down to fewer.
 - **Show edges and vertices:** the solid's edges, plus a dot at every vertex the game picks from,

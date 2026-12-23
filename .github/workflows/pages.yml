@@ -1,4 +1,4 @@
-# Publishes only the page, nothing else in the repo.
+# Publishes only the page and its icons, nothing else in the repo.
 name: Publish the page
 on:
   push:
@@ -19,7 +19,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
-      - run: mkdir _site && cp index.html _site/
+      - run: mkdir _site && cp -r index.html icons _site/
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
