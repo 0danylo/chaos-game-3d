@@ -1,0 +1,51 @@
+# Chaos game in 3D
+
+The chaos game played with the corners of a solid: pick a corner at random, move part of the way
+to it, leave a dot, and repeat. Live at https://0danylo.github.io/chaos-game-3d/. The 2D version
+is https://github.com/0danylo/chaos-game.
+
+`index.html` is the whole page; open it directly, no server needed. It requires WebGL 2.
+
+- **Shapes:** tetrahedron, cube, octahedron, dodecahedron and icosahedron, with edge midpoints,
+  face centers or the center added. A cube with edge midpoints at jump 1.5 is the Menger sponge.
+- **Rules:** any vertex, no repeats, or no neighbors (never a vertex at the shortest distance from
+  the last one).
+- **Looks:** Dots draws every point as a small round dot; where dots overlap the brightest
+  shows, which with depth shading is the nearest. Glow counts the points in each square of a grid
+  (500 to 2000 squares across), with linear or log brightness, then scales the grid to the
+  screen. Depth shading dims points toward the back in both.
+- **Points:** 1 to 50 million (10 million at first, 5 million on phones). If the graphics card
+  runs out of memory, it steps down to fewer.
+- **Show edges and vertices:** the solid's edges, plus a dot at every vertex the game picks from,
+  added ones included.
+- **View:** drag to turn, shift or right drag (or two fingers) to move, scroll or pinch to zoom
+  (up to x10,000), arrows, +, − and 0 on the keyboard. The shape's center stays within 0.2 of
+  the view's middle (1 is the edge); zoomed in, it may go as far as keeps the shape over the
+  middle, so it never moves off screen. Spin is off at first.
+- **Links:** settings can be given in the address, as the projects page does when you click its
+  picture: `shape`, `mid`, `faces`, `center` (0 or 1), `rule` (any, norepeat or noneighbor),
+  `jump`, `seed`, and the angles `yaw`, `pitch` and `roll` in radians (turn about the vertical
+  axis, then tilt toward the viewer, then turn about the line of sight). Anything left out or
+  unreadable keeps its usual value.
+
+## Drawing
+
+A fractal that fills more of space puts fewer points on its near side, so the dots grow with the
+fractal's dimension (log of the number of copies over log of 1/scale, with the rules counted
+through the growth rate of allowed sequences), from 1 pixel up. 10 million points take under a
+second to make. Drawing them is the slow part, so while the view moves only as many points as
+keep it smooth are drawn, with bigger dots so it covers about as much, and all of them once it
+stops.
+
+## Zoom
+
+Zoomed in past x1.5, the points are made again for each view once it stops moving, all of them
+in view, as in the 2D explorer. Every move is "go 1/jump of the way to vertex j", so the point
+after the next L moves is `r^L * q + c_w`, where `q` is the point now, `r = 1 - 1/jump`, and
+`c_w` depends only on the list `w` of those L picks. The page lists the small copies of the shape
+whose bounding spheres reach into the view (a cone through the whole depth of the shape), and
+each step of the game moves its point into one of them, picked with the chance the rule gives it.
+Points of a view are stored across a box around it, so they stay precise at any zoom. While the
+view moves, a few million points of the whole shape are drawn behind the last view's points, so
+no part of it is left empty. In my tests, 10 million points in view took 1.3 to 3 seconds,
+x10,000 included.
