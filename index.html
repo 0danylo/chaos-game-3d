@@ -1405,7 +1405,7 @@ let jobId = 0, current = null, lastMs = null;
 
 // right side of the status line: the zoom, then how long the points took
 function statusRight() {
-  const z = cam.zoom !== 1 ? "×" + (cam.zoom < 10 ? +cam.zoom.toFixed(1) : Math.round(cam.zoom)) : "";
+  const z = cam.zoom !== 1 ? "×" + (cam.zoom < 10 ? +cam.zoom.toFixed(1) : Math.round(cam.zoom).toLocaleString("en-US")) : "";
   $("status-r").textContent = [z, lastMs == null ? "" : `${Math.round(lastMs)} ms`].filter(Boolean).join(" · ");
 }
 
@@ -1533,7 +1533,7 @@ function onPoints(e) {
   const stuck = done && stuckText();
   if (stuck) $("status-l").innerHTML = `<span class="warn">${stuck}</span>`;
   else if (done && !m.total) $("status-l").textContent = "No points in this view.";
-  else $("status-l").textContent = done ? `${m.total.toLocaleString()} points${glx.job.view ? " in view" : ""}` : `Drawing… ${Math.round(glx.count / m.total * 100)}%`;
+  else $("status-l").textContent = done ? `${m.total.toLocaleString("en-US")} points${glx.job.view ? " in view" : ""}` : `Drawing… ${Math.round(glx.count / m.total * 100)}%`;
   if (done) { lastMs = m.ms; statusRight(); }
   loading = !done;
   redraw();
