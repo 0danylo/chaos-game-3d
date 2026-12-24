@@ -1047,7 +1047,7 @@ function setupGL() {
   glx = {
     kind, unit: half ? 1 : 64,
     points: program(POINT_VS, POINT_FS), max: program(FULL_VS, MAX_FS), grid: program(FULL_VS, GRID_FS),
-    outline: program(FULL_VS, OUTLINE_FS), solid: null,
+    outline: program(FULL_VS, OUTLINE_FS), solid: null, target: null, check: null,
     guide: program(GUIDE_VS, GUIDE_FS),
     vao: gl.createVertexArray(), vbo: gl.createBuffer(), cap: 0, count: 0, job: null,
     prevVao: gl.createVertexArray(), prevVbo: gl.createBuffer(), prevCap: 0, prevCount: 0, prevOk: false,
@@ -1122,11 +1122,11 @@ function drawPoints(part, C, size, gain, round, hard = false) {
 // What to draw, at most `limit` points: the points of the last job, and while the view moves
 // or a zoomed view is still coming in, the whole-shape preview behind them, so no part of the
 // view is left empty.
-function parts(limit) {
+function parts(limit, asMoving = false) {
   const job = glx.job, out = [];
   if (!job) return out;
   const zj = job.view ? job.cam.zoom : 1, W = canvas.width, dim = current.dim;
-  const ready = !job.view || (glx.count >= job.total && sameCam(job.cam, cam));
+  const ready = !job.view || (!asMoving && glx.count >= job.total && sameCam(job.cam, cam));
   let left = limit;
   if (!ready && glx.prevCount) {
     const n = Math.min(glx.prevCount, Math.max(Math.ceil(limit * 0.3), limit - glx.count));
@@ -1139,20 +1139,74 @@ function parts(limit) {
   return out;
 }
 
-// Draws at most `limit` points (all of them unless the view is moving).
-function draw(limit = Infinity) {
+// Draws at most `limit` points (all of them unless the view is moving). Frames with fewer
+// points are scaled by lodGain, so they are as bright as the full picture (see calibrate).
+let frameGain = 1, lodGain = 1, lodKey = "";
+function draw(limit = Infinity, check = false) {
   if (!glx || !current) return;
   const C = matrices(current.radius, cam), list = parts(limit);
+  frameGain = limit < glx.count ? lodGain : 1;
   if (state.look === "glow") drawGlow(C, list);
   else drawDots(C, list);
+  frameGain = 1;
+  if (check) calibrate(C);
   drawGuides(C);
+}
+
+// Bigger dots for fewer points make some shapes brighter and others darker (from 40% darker
+// to 20% brighter in tests), so once the view is still, the page draws the points both ways
+// off screen with the number a moving frame would use, compares their brightness, and scales
+// the moving frames to match.
+function calibrate(C) {
+  const k = Math.round(budget);
+  if (!glx.job || loading || k >= glx.count) return;
+  const key = [jobId, k, cam.yaw, cam.pitch, cam.roll, cam.zoom, cam.px, cam.py, state.look, state.outline, state.depth, state.color, state.scale, state.res, canvas.width].join();
+  if (key === lodKey) return;
+  lodKey = key;
+  const w = canvas.width, h = canvas.height;
+  let T = glx.check;
+  if (!T || T.w !== w || T.h !== h) {
+    if (T) { gl.deleteTexture(T.t); gl.deleteFramebuffer(T.fb); }
+    T = glx.check = { w, h, t: gl.createTexture(), fb: gl.createFramebuffer(), px: new Uint8Array(w * h * 4) };
+    gl.bindTexture(gl.TEXTURE_2D, T.t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, T.fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, T.t, 0);
+  }
+  const light = () => {
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, T.px);
+    let sum = 0;
+    for (let i = 0; i < T.px.length; i += 16) sum += T.px[i] + T.px[i + 1] + T.px[i + 2];
+    return sum;
+  };
+  // The full picture is on the screen already; the thinned one is drawn off screen. Bright
+  // pixels stop at white, so the gain is found in up to three tries.
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  const full = light(), list = parts(k, true);
+  let g = 1;
+  glx.target = T.fb;
+  for (let i = 0; i < 3; i++) {
+    frameGain = g;
+    if (state.look === "glow") drawGlow(C, list); else drawDots(C, list);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, T.fb);
+    const part = light();
+    if (!(full > 0 && part > 0)) { g = 1; break; }
+    const r = full / part;
+    g = Math.min(3, Math.max(0.5, g * r));
+    if (Math.abs(r - 1) < 0.02) break;
+  }
+  frameGain = 1;
+  glx.target = null;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, w, h);
+  lodGain = g;
 }
 
 // Dots: each point a round dot. Where dots overlap the brightest shows, which with depth
 // shading is the nearest one.
 function drawDots(C, list) {
   if (state.outline) { drawOutlined(C, list); return; }
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, glx.target);
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.clearColor(0, 0, 0, 1);
   gl.clear(gl.COLOR_BUFFER_BIT);
@@ -1160,7 +1214,7 @@ function drawDots(C, list) {
   gl.enable(gl.BLEND);
   gl.blendEquation(gl.MAX);
   gl.blendFunc(gl.ONE, gl.ONE);
-  for (const part of list) drawPoints(part, C, part.size, state.exposure, true);
+  for (const part of list) drawPoints(part, C, part.size, state.exposure * frameGain, true);
   gl.blendEquation(gl.FUNC_ADD);
   gl.disable(gl.BLEND);
 }
@@ -1202,10 +1256,10 @@ function drawOutlined(C, list) {
   if (list.length) {
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LESS);
-    for (const part of list) drawPoints(part, C, part.size, state.exposure, true, true);
+    for (const part of list) drawPoints(part, C, part.size, state.exposure * frameGain, true, true);
     gl.disable(gl.DEPTH_TEST);
   }
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, glx.target);
   gl.viewport(0, 0, canvas.width, canvas.height);
   const O = glx.outline, r = Math.max(1, Math.round(window.devicePixelRatio || 1));
   gl.useProgram(O.p);
@@ -1256,7 +1310,7 @@ function drawGlow(C, list) {
   }
 
   // 3. counts to brightness, resized onto the screen
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, glx.target);
   gl.viewport(0, 0, canvas.width, canvas.height);
   const G = glx.grid;
   gl.useProgram(G.p);
@@ -1268,7 +1322,7 @@ function drawGlow(C, list) {
   gl.uniform1i(G.u.u_max, 1);
   gl.uniform1i(G.u.u_log, state.scale === "log" ? 1 : 0);
   gl.uniform1i(G.u.u_color, state.color === "vertex" ? 1 : 0);
-  gl.uniform1f(G.u.u_exposure, state.exposure);
+  gl.uniform1f(G.u.u_exposure, state.exposure * frameGain);
   gl.uniform1f(G.u.u_unit, glx.unit);
   gl.uniform1f(G.u.u_k, acc.w / canvas.width);
   gl.uniform2i(G.u.u_grid, acc.w, acc.h);
@@ -1313,7 +1367,7 @@ function redraw() {
 function nudge() {
   busyUntil = performance.now() + 150;
   clearTimeout(settleTimer);
-  settleTimer = setTimeout(() => { if (!pointers.size) newViewIfNeeded(); redraw(); }, 170);
+  settleTimer = setTimeout(() => { if (!pointers.size) { newViewIfNeeded(); noteView(); } redraw(); }, 170);
   redraw();
 }
 const isMoving = () => loading || state.spin || pointers.size > 0 || performance.now() < busyUntil;
@@ -1322,7 +1376,11 @@ function frame(t) {
   frameAsked = false;
   const dt = lastFrame ? Math.min(0.1, (t - lastFrame) / 1000) : 0;
   lastFrame = t;
-  if (state.spin && !pointers.size) cam.yaw += dt * 0.3;
+  if (state.spin && !pointers.size) {
+    cam.yaw += dt * 0.3;
+    // turning by itself is not a step to undo
+    if (undoLog.last && !viewPending) undoLog.last = { s: undoLog.last.s, cam: { ...undoLog.last.cam, yaw: cam.yaw } };
+  }
   const moving = isMoving();
   // frames that come slower than the screen means the GPU is behind: draw fewer points
   const gap = t - lastDraw;
@@ -1331,7 +1389,7 @@ function frame(t) {
     else if (gap < 22) budget = Math.min(1e8, budget * 1.05);
   }
   lastDraw = t;
-  draw(moving ? Math.round(budget) : Infinity);
+  draw(moving ? Math.round(budget) : Infinity, !moving);
   if (state.spin) redraw();
   else lastFrame = 0;
 }
@@ -1393,7 +1451,7 @@ function reserve(n) {
       if (!sizes.length) { $("status-l").textContent = "Not enough graphics memory."; return false; }
       state.points = sizes[0];
       // the page's own fix, not a change to undo
-      if (undoLog.last) undoLog.last.points = state.points;
+      if (undoLog.last) undoLog.last = { s: { ...undoLog.last.s, points: state.points }, cam: undoLog.last.cam };
       syncUI();
       return reserve(state.points);
     }
@@ -1502,6 +1560,7 @@ const clampZoom = (z) => Math.min(10000, Math.max(0.5, z));
 const panLimit = (z) => Math.max(0.2, 0.93 * z - 0.73);
 
 function moved() {
+  viewPending = true;
   const lim = panLimit(cam.zoom);
   cam.px = Math.max(-lim, Math.min(lim, cam.px));
   cam.py = Math.max(-lim, Math.min(lim, cam.py));
@@ -1520,6 +1579,7 @@ function zoomAt(nx, ny, z) {
 }
 
 function resetView() {
+  viewPending = true;
   Object.assign(cam, HOME);
   $("view-reset").hidden = true;
   statusRight();
@@ -1706,56 +1766,82 @@ function loadExample(i) {
 }
 
 // ---------- undo ----------
-// Ctrl+Z (Cmd+Z on a Mac) undoes the last change of settings, Ctrl+Shift+Z or Ctrl+Y redoes
-// it. Changes to the same setting less than a second apart, like dragging a slider, count as
-// one. Turning and zooming the view are not settings.
+// Ctrl+Z (Cmd+Z on a Mac) undoes the last change of settings or of the view, Ctrl+Shift+Z or
+// Ctrl+Y redoes it. A drag, a burst of scrolling or a key press is one view change; changes to
+// the same setting less than a second apart, like dragging a slider, count as one. Spin is not
+// undone.
 const undoLog = { past: [], future: [], last: null, at: 0, sig: "" };
-const settingsNow = () => JSON.parse(JSON.stringify(state));
+let viewPending = false;   // the view moved since the last step was noted
+const snap = () => ({ s: JSON.parse(JSON.stringify(state)), cam: { ...cam } });
 const changedKeys = (a, b) => Object.keys(b).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
 
-// Call after changing settings.
-function noteChange() {
-  const H = undoLog, now = settingsNow();
-  if (!H.last) { H.last = now; return; }
-  const keys = changedKeys(H.last, now);
-  if (!keys.length) return;
-  const t = performance.now(), sig = keys.filter((k) => k !== "example").sort().join(), top = H.past[H.past.length - 1];
-  if (top && sig && sig === H.sig && t - H.at < 1000) {
-    top.after = now;
-    if (!changedKeys(top.before, now).length) H.past.pop();
+function pushStep(after, sig, merge) {
+  const H = undoLog, t = performance.now(), top = H.past[H.past.length - 1];
+  if (top && sig && sig === H.sig && t - H.at < merge) {
+    top.after = after;
+    if (!changedKeys(top.before.s, after.s).length && sameCam(top.before.cam, after.cam)) H.past.pop();
   } else {
-    H.past.push({ before: H.last, after: now });
+    H.past.push({ before: H.last, after });
     if (H.past.length > 300) H.past.shift();
   }
   H.future.length = 0;
-  H.last = now; H.at = t; H.sig = sig;
+  H.last = after; H.at = t; H.sig = sig;
 }
 
-function restoreSettings(set) {
-  const keys = changedKeys(settingsNow(), set), has = (...k) => k.some((x) => keys.includes(x));
-  Object.assign(state, JSON.parse(JSON.stringify(set)));
-  undoLog.last = settingsNow();
+// Call after changing settings.
+function noteChange() {
+  const H = undoLog;
+  if (!H.last) { H.last = snap(); return; }
+  const now = JSON.parse(JSON.stringify(state)), keys = changedKeys(H.last.s, now);
+  if (!keys.length) return;
+  pushStep({ s: now, cam: { ...H.last.cam } }, keys.filter((k) => k !== "example").sort().join(), 1000);
+}
+
+// Called once the view has been still for a moment, and before undo.
+function noteView() {
+  const H = undoLog;
+  viewPending = false;
+  if (!H.last || sameCam(H.last.cam, cam)) return;
+  pushStep({ s: H.last.s, cam: { ...cam } }, "view", 600);
+}
+
+// Puts back a step's settings and, if the step moved the view, its view.
+function restore(target, step) {
+  const keys = changedKeys(state, target.s), has = (...k) => k.some((x) => keys.includes(x));
+  const view = !sameCam(step.before.cam, step.after.cam);
+  Object.assign(state, JSON.parse(JSON.stringify(target.s)));
+  if (view) Object.assign(cam, target.cam);
+  undoLog.last = snap();
   undoLog.at = 0;
   syncUI();
-  // new points only when the points themselves change; the rest is drawing
-  if (has("shape", "mid", "faces", "center", "rule", "jump", "points", "seed")) generate();
-  else redraw();
-  if (has("look", "scale", "depth", "outline")) renderThumbs();
-  if (has("spin")) nudge();
+  if (keys.length) {
+    // new points only when the points themselves change; the rest is drawing
+    if (has("shape", "mid", "faces", "center", "rule", "jump", "points", "seed")) generate();
+    else redraw();
+    if (has("look", "scale", "depth", "outline")) renderThumbs();
+    if (has("spin")) nudge();
+  }
+  if (view) {
+    $("view-reset").hidden = sameCam(cam, HOME);
+    statusRight();
+    nudge();
+  }
 }
 
 function undo() {
+  if (viewPending) noteView();
   const e = undoLog.past.pop();
   if (!e) return;
   undoLog.future.push(e);
-  restoreSettings(e.before);
+  restore(e.before, e);
 }
 
 function redo() {
+  if (viewPending) noteView();
   const e = undoLog.future.pop();
   if (!e) return;
   undoLog.past.push(e);
-  restoreSettings(e.after);
+  restore(e.after, e);
 }
 
 function bindUndo() {
@@ -1833,7 +1919,7 @@ function save() {
 
 function init() {
   readLink();
-  undoLog.last = settingsNow();
+  undoLog.last = snap();
   bindUndo();
   buildGallery();
   bindTips();

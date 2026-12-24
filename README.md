@@ -26,8 +26,9 @@ is https://github.com/0danylo/chaos-game.
   (up to x10,000), arrows, +, − and 0 on the keyboard. The shape's center stays within 0.2 of
   the view's middle (1 is the edge); zoomed in, it may go as far as keeps the shape over the
   middle, so it never moves off screen. Spin is off at first.
-- **Undo:** Ctrl+Z (Cmd+Z on a Mac) undoes the last change of settings, Ctrl+Shift+Z or Ctrl+Y
-  redoes it. Dragging a slider counts as one change. Turning and zooming are not undone.
+- **Undo:** Ctrl+Z (Cmd+Z on a Mac) undoes the last change of settings or of the view,
+  Ctrl+Shift+Z or Ctrl+Y redoes it. A drag, a burst of scrolling, a key press, Reset view or
+  dragging a slider is one change. Spin is not undone.
 - **Links:** settings can be given in the address, as the projects page does when you click its
   picture: `shape`, `mid`, `faces`, `center` (0 or 1), `rule` (any, norepeat or noneighbor),
   `jump`, `seed`, and the angles `yaw`, `pitch` and `roll` in radians (turn about the vertical
@@ -41,7 +42,11 @@ fractal's dimension (log of the number of copies over log of 1/scale, with the r
 through the growth rate of allowed sequences), from 1 pixel up. 10 million points take under a
 second to make. Drawing them is the slow part, so while the view moves only as many points as
 keep it smooth are drawn, with bigger dots so it covers about as much, and all of them once it
-stops.
+stops. Bigger dots alone made the moving picture up to 30% darker or 20% brighter depending on
+the shape, so once the view is still the page also draws it off screen with the number of
+points a moving frame would use, compares the two, and scales the moving frames to the same
+brightness (within 4% in tests, 10% for the tetrahedron with outlines at x20). Glow, which
+scales to the brightest square, was 30% darker and is now within 16%.
 
 ## Zoom
 
