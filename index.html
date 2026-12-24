@@ -84,6 +84,11 @@ h2 {
 .hint { color: var(--muted); font-size: 12.5px; }
 .readout { font-family: var(--mono); font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .line { display: grid; grid-template-columns: 92px minmax(0, 1fr) 68px; gap: 10px; align-items: center; }
+/* the jump box is wider than the others, widens further for up to 10 decimals, and always
+   shows its arrows (Chrome and Safari show them only on hover otherwise) */
+.line.jump { grid-template-columns: 92px minmax(0, 1fr) auto; }
+#jump { width: max(100px, calc(var(--digits, 4) * 1ch + 36px)); }
+#jump::-webkit-inner-spin-button, #jump::-webkit-outer-spin-button { opacity: 1; }
 .line > label { font-weight: 500; }
 .lab { display: flex; align-items: center; gap: 5px; font-weight: 500; }
 .checks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
@@ -220,7 +225,7 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; width: 15px; he
           <option value="icosahedron">Icosahedron (12 corners)</option>
         </select>
       </div>
-      <div class="line">
+      <div class="line jump">
         <span class="lab"><label for="jump">1/jump</label><button class="info" id="jump-info" type="button" aria-label="About 1/jump">?</button></span>
         <input type="range" id="jump-r" min="1.05" max="4" step="0.005" aria-label="1/jump">
         <input type="number" id="jump" min="1.01" max="10" step="0.0001">
@@ -759,8 +764,8 @@ const EXAMPLES = [
   { name: "Sierpinski tetrahedron", shape: "tetrahedron", jump: 2 },
   { name: "Menger sponge", shape: "cube", mid: true, jump: 1.5 },
   { name: "Sierpinski octahedron", shape: "octahedron", jump: 2 },
-  { name: "Icosahedron flake", shape: "icosahedron", jump: +PHI.toFixed(4) },
-  { name: "Dodecahedron flake", shape: "dodecahedron", jump: +(1 / (1 - 1 / (2 + PHI))).toFixed(4) },
+  { name: "Icosahedron flake", shape: "icosahedron", jump: PHI },
+  { name: "Dodecahedron flake", shape: "dodecahedron", jump: 1 / (1 - 1 / (2 + PHI)) },
   { name: "Cantor dust", shape: "cube", jump: 1.5 },
   { name: "Vicsek cube", shape: "cube", center: true, jump: 1.5 },
   { shape: "octahedron", jump: 1.8 },
@@ -1714,6 +1719,7 @@ function bindTips() {
 const pct = (x) => (x * 100).toFixed(x * 100 < 10 ? 2 : 1) + "%";
 // the jump as entered, up to 10 decimals
 const fmtJump = (x) => String(+x.toFixed(10));
+const fitJump = () => $("jump").style.setProperty("--digits", Math.max(4, $("jump").value.length));
 
 function ruleText() {
   const move = `move 1/${fmtJump(state.jump)} (${pct(1 / state.jump)}) of the way to it`;
@@ -1729,7 +1735,9 @@ function syncUI() {
   $("mid").checked = state.mid;
   $("faces").checked = state.faces;
   $("center").checked = state.center;
-  $("jump").value = $("jump-r").value = state.jump;
+  $("jump").value = fmtJump(state.jump);
+  fitJump();
+  $("jump-r").value = state.jump;
   $("points").value = state.points;
   $("color").value = state.color;
   $("look").value = state.look;
@@ -1940,6 +1948,7 @@ function init() {
   const setJump = (v) => { const x = parseFloat(v); if (Number.isFinite(x)) { state.jump = Math.min(10, Math.max(1.01, x)); changed(true); } };
   $("jump-r").addEventListener("input", (e) => setJump(e.target.value));
   $("jump").addEventListener("change", (e) => setJump(e.target.value));
+  $("jump").addEventListener("input", fitJump);
   $("points").addEventListener("change", (e) => { state.points = +e.target.value; changed(false); });
   $("color").addEventListener("change", (e) => { state.color = e.target.value; noteChange(); syncUI(); redraw(); });
   $("look").addEventListener("change", (e) => { state.look = e.target.value; noteChange(); syncUI(); redraw(); renderThumbs(); });
@@ -2034,8 +2043,11 @@ function readLink() {
     const base = settingsOf({ shape: "tetrahedron", jump: 2 });
     Object.assign(state, base, set, { example: null });
     // the name of an example whose settings these are
-    const keys = Object.keys(base), i = EXAMPLES.findIndex((e) => keys.every((k) => settingsOf(e)[k] === state[k]));
-    if (i >= 0) state.example = i;
+    // a jump matches when it is the example's rounded to as many decimals as the link gives
+    const decimals = (String(q.get("jump")).split(".")[1] || "").length;
+    const same = (k, a, b) => a === b || (k === "jump" && decimals > 0 && +a.toFixed(decimals) === b);
+    const keys = Object.keys(base), i = EXAMPLES.findIndex((e) => keys.every((k) => same(k, settingsOf(e)[k], state[k])));
+    if (i >= 0) Object.assign(state, settingsOf(EXAMPLES[i]), { example: i });
   }
   const seed = num("seed", 0, 2 ** 32);
   if (Number.isInteger(seed)) state.seed = seed;

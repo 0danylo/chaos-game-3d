@@ -8,7 +8,11 @@ is https://github.com/0danylo/chaos-game.
 
 - **Shapes:** tetrahedron, cube, octahedron, dodecahedron and icosahedron, with extra points at
   edge midpoints, face centers or the center. Each move goes 1/jump of the way. A cube with edge
-  midpoints at jump 1.5 is the Menger sponge.
+  midpoints at jump 1.5 is the Menger sponge. The icosahedron flake's jump is the golden ratio and
+  the dodecahedron flake's 1 / (1 - 1 / (2 + golden ratio)), not rounded; a link that gives one of
+  them rounded (like 1.618) opens the example. A typed jump keeps every digit. Its box is wider
+  than the others, always shows its arrows, and widens for up to 10 decimals; the arrows step by
+  0.0001.
 - **Rules:** any vertex, no repeats, or no neighbors (never a vertex at the shortest distance from
   the last one).
 - **Looks:** Dots draws every point as a small round dot; where dots overlap the brightest
