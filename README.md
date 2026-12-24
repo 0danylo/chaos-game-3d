@@ -6,14 +6,16 @@ is https://github.com/0danylo/chaos-game.
 
 `index.html` is the whole page; open it directly, no server needed. It requires WebGL 2.
 
-- **Shapes:** tetrahedron, cube, octahedron, dodecahedron and icosahedron, with edge midpoints,
-  face centers or the center added. A cube with edge midpoints at jump 1.5 is the Menger sponge.
+- **Shapes:** tetrahedron, cube, octahedron, dodecahedron and icosahedron, with extra points at
+  edge midpoints, face centers or the center. Each move goes 1/jump of the way. A cube with edge
+  midpoints at jump 1.5 is the Menger sponge.
 - **Rules:** any vertex, no repeats, or no neighbors (never a vertex at the shortest distance from
   the last one).
 - **Looks:** Dots draws every point as a small round dot; where dots overlap the brightest
   shows, which with depth shading is the nearest. Glow counts the points in each square of a grid
-  (500 to 2000 squares across), with linear or log brightness, then scales the grid to the
-  screen. Depth shading dims points toward the back in both.
+  (the picture's size on the screen when the page opens, in device pixels, by default, or that
+  times 1/2, 3/4, 3/2 or 2, within 200 to 3000 squares), with linear or log brightness, then
+  scales the grid to the screen. Depth shading dims points toward the back in both.
 - **Outlines** (Dots only): the nearest dot wins each pixel, and a pixel turns black where the
   pixels around it show points well in front of it (15 pixel widths or more in depth), so edges
   and holes get a thin black line. Pixels with nearer points most of the way around are gaps
@@ -23,17 +25,21 @@ is https://github.com/0danylo/chaos-game.
 - **Show edges and vertices:** the solid's edges, plus a dot at every vertex the game picks from,
   added ones included.
 - **View:** drag to turn, shift or right drag (or two fingers) to move, scroll or pinch to zoom
-  (up to x10,000), arrows, +, − and 0 on the keyboard. The shape's center stays within 0.2 of
+  (up to x1,000,000), arrows, +, − and 0 on the keyboard. The shape's center stays within 0.2 of
   the view's middle (1 is the edge); zoomed in, it may go as far as keeps the shape over the
   middle, so it never moves off screen. Spin is off at first.
 - **Undo:** Ctrl+Z (Cmd+Z on a Mac) undoes the last change of settings or of the view,
   Ctrl+Shift+Z or Ctrl+Y redoes it. A drag, a burst of scrolling, a key press, Reset view or
   dragging a slider is one change. Spin is not undone.
-- **Links:** settings can be given in the address, as the projects page does when you click its
-  picture: `shape`, `mid`, `faces`, `center` (0 or 1), `rule` (any, norepeat or noneighbor),
-  `jump`, `seed`, and the angles `yaw`, `pitch` and `roll` in radians (turn about the vertical
-  axis, then tilt toward the viewer, then turn about the line of sight). Anything left out or
-  unreadable keeps its usual value.
+- **Links:** the address follows the settings as they change, so it can be shared or bookmarked,
+  and settings can be given in it, as the projects page does when you click its picture. The
+  random seed is set only here. Keys: `shape`, `mid`, `faces`, `center` (0 or 1), `rule` (any,
+  norepeat or noneighbor), `jump`, `seed`, the angles `yaw`, `pitch` and `roll` in radians (turn
+  about the vertical axis, then tilt toward the viewer, then turn about the line of sight), and
+  for drawing `look` (dots or glow), `points`, `color` (white or vertex), `res` (200 to 3000),
+  `scale` (linear or log), `exposure` (0.25 to 6), and `spin`, `edges`, `depth`, `outline` (0 or
+  1). Anything left out or unreadable keeps its usual value. The address the page writes has the
+  shape and the seed, and drawing settings only when changed; it leaves out the view.
 
 ## Drawing
 
@@ -63,4 +69,7 @@ with the move times the shape's depth; at x3000 that left about 80 steps across 
 points sat on a visible grid.) While the
 view moves, a few million points of the whole shape are drawn behind the last view's points, so
 no part of it is left empty. In my tests, 10 million points in view took 1.3 to 3 seconds,
-x10,000 included.
+x10,000 included. Zooming by 10 at a time to x1,000,000 stayed sharp; the tetrahedron, the
+dodecahedron flake and an octahedron took 1.2 to 3 seconds at every step, and the Menger sponge
+grew from 4 seconds at x10,000 to 12 at x1,000,000, as the view's thin cone passes through more
+of its copies.
