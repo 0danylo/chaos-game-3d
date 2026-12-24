@@ -32,12 +32,12 @@ is https://github.com/0danylo/chaos-game.
   (up to x1,000,000), arrows, +, − and 0 on the keyboard. The shape's center stays within 0.2 of
   the view's middle (1 is the edge); zoomed in, it may go as far as keeps the shape over the
   middle, so it never moves off screen. Spin is off at first.
+- **Seed:** the random seed, typed in or replaced with a random one by New seed.
 - **Undo:** Ctrl+Z (Cmd+Z on a Mac) undoes the last change of settings or of the view,
   Ctrl+Shift+Z or Ctrl+Y redoes it. A drag, a burst of scrolling, a key press, Reset view or
   dragging a slider is one change. Spin is not undone.
 - **Links:** the address follows the settings as they change, so it can be shared or bookmarked,
-  and settings can be given in it, as the projects page does when you click its picture. The
-  random seed is set only here. Keys: `shape`, `mid`, `faces`, `center` (0 or 1), `rule` (any,
+  and settings can be given in it, as the projects page does when you click its picture. Keys: `shape`, `mid`, `faces`, `center` (0 or 1), `rule` (any,
   norepeat or noneighbor), `jump`, `seed`, the angles `yaw`, `pitch` and `roll` in radians (turn
   about the vertical axis, then tilt toward the viewer, then turn about the line of sight), and
   for drawing `look` (dots or glow), `points`, `color` (white or vertex), `res` (200 to 3000),
