@@ -37,7 +37,7 @@ is https://github.com/0danylo/chaos-game.
   Ctrl+Shift+Z or Ctrl+Y redoes it. A drag, a burst of scrolling, a key press, Reset view or
   dragging a slider is one change. Spin is not undone.
 - **Links:** the address follows the settings as they change, so it can be shared or bookmarked,
-  and settings can be given in it, as the projects page does when you click its picture. Keys: `shape`, `mid`, `faces`, `center` (0 or 1), `rule` (any,
+  and settings can be given in it, as the TOOLS page does when you click its picture. Keys: `shape`, `mid`, `faces`, `center` (0 or 1), `rule` (any,
   norepeat or noneighbor), `jump`, `seed`, the angles `yaw`, `pitch` and `roll` in radians (turn
   about the vertical axis, then tilt toward the viewer, then turn about the line of sight), and
   for drawing `look` (dots or glow), `points`, `color` (white or vertex), `res` (200 to 3000),
