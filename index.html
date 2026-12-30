@@ -582,37 +582,44 @@ function wholeFill(m) {
   return (o, want) => { out = o; run(want); return want; };
 }
 
-// Sends `total` points in chunks to `target` ("main" or "preview"). Returns false if a newer
-// job took over.
-async function stream(id, target, total, fill) {
-  const CHUNK = Math.max(1 << 18, Math.ceil(total / 12));
-  let done = 0, ms = 0;
-  while (done < total) {
-    const want = Math.min(CHUNK, total - done), out = new Uint16Array(want * 4);
+// The set of points being made or made last. It stays after it is done, so more points can be
+// added to it.
+let set = null, more = null;
+
+// Sends points in chunks to `target` ("main" or "preview") until the set has `total`. Returns
+// false if a newer job took over.
+async function stream(s) {
+  set = s;
+  s.running = true;
+  while (s.done < s.total) {
+    const want = Math.min(Math.max(1 << 18, Math.ceil(s.total / 12)), s.total - s.done), out = new Uint16Array(want * 4);
     const t = performance.now();
-    const got = fill(out, want);
-    ms += performance.now() - t;
-    const end = got < want || done + got >= total;
-    postMessage({ id, target, offset: done, count: got, data: out.buffer, total: end ? done + got : total, ms }, [out.buffer]);
-    done += got;
-    if (end) return true;
+    const got = s.fill(out, want);
+    s.ms += performance.now() - t;
+    const short = got < want;
+    postMessage({ id: s.id, target: s.target, offset: s.done, count: got, data: out.buffer, short, ms: s.ms }, [out.buffer]);
+    s.done += got;
+    if (short) break;
     await yieldNow();
-    if (latest !== id) return false;
+    if (latest !== s.id) return false;
   }
+  s.running = false;
   return true;
 }
+// (`more` is a new number of points asked for while the preview was being made)
+const newSet = (id, target, total, fill, ms = 0) => ({ id, target, total: target === "main" && more && more.id === id ? more.points : total, fill, ms, done: 0, running: false });
 
 async function makePoints(m) {
   const id = m.id;
-  if (!m.view) { await stream(id, "main", m.points, wholeFill(m)); return; }
+  if (!m.view) { await stream(newSet(id, "main", m.points, wholeFill(m))); return; }
   // a few points of the whole shape first, drawn behind the view while it moves
-  if (m.preview && !(await stream(id, "preview", m.preview, wholeFill(m)))) return;
+  if (m.preview && !(await stream(newSet(id, "preview", m.preview, wholeFill(m))))) return;
   const V = m.V, vx = new Float64Array(V), vy = new Float64Array(V), vz = new Float64Array(V);
   for (let j = 0; j < V; j++) { vx[j] = m.verts[3 * j] / m.R; vy[j] = m.verts[3 * j + 1] / m.R; vz[j] = m.verts[3 * j + 2] / m.R; }
   const t = performance.now();
   const lists = viewLists(m, vx, vy, vz, allowedAfter(m));
-  if (!lists || lists.empty) { postMessage({ id, target: "main", offset: 0, count: 0, data: new ArrayBuffer(0), total: 0, ms: performance.now() - t, empty: true }); return; }
-  await stream(id, "main", m.points, viewFill(m, lists));
+  if (!lists || lists.empty) { postMessage({ id, target: "main", offset: 0, count: 0, data: new ArrayBuffer(0), short: true, ms: performance.now() - t }); return; }
+  await stream(newSet(id, "main", m.points, viewFill(m, lists), performance.now() - t));
 }
 
 // A small still picture through the given camera, drawn the same way as the view.
@@ -675,7 +682,14 @@ function thumb(m) {
 
 self.onmessage = (e) => {
   const m = e.data;
-  if (m.type === "points") { latest = m.id; makePoints(m); }
+  if (m.type === "points") { latest = m.id; set = more = null; makePoints(m); }
+  else if (m.type === "more") {
+    // the same points, but more of them (or fewer, while they are still coming)
+    if (set && set.id === m.id && set.target === "main") {
+      set.total = m.points;
+      if (!set.running) stream(set);
+    } else if (latest === m.id) more = m;
+  }
   else if (m.type === "stop") latest = 0;
   else if (m.type === "thumb") thumb(m);
 };
@@ -1078,6 +1092,16 @@ function program(vs, fs) {
   return { p, u };
 }
 
+function pointLayout(vao, vbo) {
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.UNSIGNED_SHORT, true, 8, 0);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_SHORT, 8, 6);
+  gl.bindVertexArray(null);
+}
+
 function setupGL() {
   // Glow counts add up in float textures where the browser allows it. Half floats stop
   // counting exactly past 2048 hits; the 8-bit fallback tops out at 64.
@@ -1090,20 +1114,15 @@ function setupGL() {
     points: program(POINT_VS, POINT_FS), max: program(FULL_VS, MAX_FS), grid: program(FULL_VS, GRID_FS),
     outline: program(FULL_VS, OUTLINE_FS), solid: null, target: null, check: null,
     guide: program(GUIDE_VS, GUIDE_FS),
-    vao: gl.createVertexArray(), vbo: gl.createBuffer(), cap: 0, count: 0, job: null,
+    // the points: how many are on the graphics card (made) and how many of them are drawn (count)
+    vao: gl.createVertexArray(), vbo: gl.createBuffer(), cap: 0, made: 0, count: 0, job: null, game: "",
     prevVao: gl.createVertexArray(), prevVbo: gl.createBuffer(), prevCap: 0, prevCount: 0, prevOk: false,
     lineVao: gl.createVertexArray(), lineVbo: gl.createBuffer(), lineCount: 0,
     vertVao: gl.createVertexArray(), vertVbo: gl.createBuffer(), vertCount: 0,
     empty: gl.createVertexArray(), targets: null, key: "",
   };
-  for (const [vao, vbo] of [[glx.vao, glx.vbo], [glx.prevVao, glx.prevVbo]]) {
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.UNSIGNED_SHORT, true, 8, 0);
-    gl.enableVertexAttribArray(1);
-    gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_SHORT, 8, 6);
-  }
+  pointLayout(glx.vao, glx.vbo);
+  pointLayout(glx.prevVao, glx.prevVbo);
   for (const [vao, vbo] of [[glx.lineVao, glx.lineVbo], [glx.vertVao, glx.vertVbo]]) {
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
@@ -1456,12 +1475,20 @@ function jobMessage(s, sh) {
 const VIEW_ZOOM = 1.5;
 const PREVIEW = 2e6;
 
-// Builds the shape and starts a new set of points.
+// Which points the game makes, apart from how many.
+const gameKey = () => JSON.stringify([state.shape, state.mid, state.faces, state.center, state.rule, state.jump, state.seed]);
+
+// Builds the shape and starts a new set of points, or carries on with the one there is when
+// only the number of points changed.
 function generate() {
+  if (glx.job && glx.game === gameKey()) { changeCount(); return; }
   current = shapeOf(state);
   current.colors = vertexColors(current.V);
   current.dim = dimension(state, current);
+  glx.job = null;
+  glx.made = glx.count = 0;
   if (!reserve(state.points)) return;
+  glx.game = gameKey();
   // the edges of the solid itself, in the same units as the points
   const lines = new Float32Array(current.edges.length * 6);
   current.edges.forEach(([i, j], k) => {
@@ -1479,12 +1506,38 @@ function generate() {
   startJob();
 }
 
+// Copies the first n points from one buffer to another on the graphics card.
+function copyPoints(from, to, n) {
+  gl.bindBuffer(gl.COPY_READ_BUFFER, from);
+  gl.bindBuffer(gl.COPY_WRITE_BUFFER, to);
+  gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, 0, 0, n * 8);
+}
+
+// The number of points changed: draws fewer of those there are, or has more added to them.
+function changeCount() {
+  const job = glx.job;
+  if (glx.cap < state.points * 8) {
+    // a bigger buffer, with the points so far moved into it
+    const old = glx.vbo, cap = glx.cap;
+    glx.vbo = gl.createBuffer();
+    glx.cap = 0;
+    if (!reserve(state.points, cap / 8)) return;
+    if (glx.cap) {
+      copyPoints(old, glx.vbo, glx.made);
+      gl.deleteBuffer(old);
+      pointLayout(glx.vao, glx.vbo);
+    } else { gl.deleteBuffer(glx.vbo); glx.vbo = old; glx.cap = cap; }
+  }
+  if (!job.short) worker.postMessage({ type: "more", id: jobId, points: state.points });
+  showCount();
+}
+
 // Room on the graphics card for n points (and the preview). If there is not enough, steps
-// down to fewer points and says so.
-function reserve(n) {
+// down to fewer points and says so, though not below `have`, the room there is already.
+function reserve(n, have = 0) {
   const sizes = [...$("points").options].map((o) => +o.value).filter((v) => v < n).reverse();
   gl.bindBuffer(gl.ARRAY_BUFFER, glx.vbo);
-  if (glx.cap !== n * 8) {
+  if (glx.cap !== n * 8 && n > have) {
     gl.bufferData(gl.ARRAY_BUFFER, n * 8, gl.STATIC_DRAW);
     if (gl.getError() === gl.OUT_OF_MEMORY) {
       gl.bufferData(gl.ARRAY_BUFFER, 8, gl.STATIC_DRAW);
@@ -1494,10 +1547,11 @@ function reserve(n) {
       // the page's own fix, not a change to undo
       if (undoLog.last) undoLog.last = { s: { ...undoLog.last.s, points: state.points }, cam: undoLog.last.cam };
       syncUI();
-      return reserve(state.points);
+      return reserve(state.points, have);
     }
     glx.cap = n * 8;
   }
+  if (have) return true;   // the preview is as it was
   const p = Math.min(n, PREVIEW) * 8;
   gl.bindBuffer(gl.ARRAY_BUFFER, glx.prevVbo);
   if (glx.prevCap !== p) { gl.bufferData(gl.ARRAY_BUFFER, p, gl.STATIC_DRAW); glx.prevCap = p; glx.prevOk = false; glx.prevCount = 0; }
@@ -1506,24 +1560,56 @@ function reserve(n) {
 
 // Starts making points: for the whole shape, or zoomed in, for the current view only.
 function startJob() {
-  const view = cam.zoom >= VIEW_ZOOM;
+  const view = cam.zoom >= VIEW_ZOOM, was = glx.job;
+  // The preview is the first points of the whole shape. Zooming in takes them from the points
+  // on the graphics card, and zooming back out starts from them.
+  const first = Math.min(state.points, PREVIEW);
+  let have = 0;
+  if (view && !glx.prevOk && glx.prevCap < first * 8) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, glx.prevVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, first * 8, gl.STATIC_DRAW);
+    glx.prevCap = first * 8;
+    glx.prevCount = 0;
+  }
+  if (view && !glx.prevOk && was && !was.view && glx.made >= first) {
+    copyPoints(glx.vbo, glx.prevVbo, first);
+    glx.prevCount = first;
+    glx.prevOk = true;
+  } else if (!view && glx.prevOk) {
+    have = Math.min(glx.prevCount, state.points);
+    copyPoints(glx.prevVbo, glx.vbo, have);
+  }
   jobId++;
-  const job = { view, cam: { ...cam }, total: state.points, model: WHOLE };
+  const job = { view, cam: { ...cam }, total: state.points, model: WHOLE, short: false };
   const msg = { type: "points", id: jobId, points: state.points, radius: current.radius, ...jobMessage(state, current) };
   if (view) {
     const f = viewFrame(cam, current.radius);
     job.model = f.model;
     msg.view = { mv: f.mv, box: f.box, d: f.d, t: f.t, zoom: cam.zoom, px: cam.px, py: cam.py };
-    if (!glx.prevOk) { msg.preview = Math.min(state.points, PREVIEW); glx.prevCount = 0; }
+    if (!glx.prevOk) { msg.preview = first; glx.prevCount = 0; }
   }
   glx.job = job;
-  glx.count = 0;
-  loading = true;
+  glx.made = have;
   lastMs = null;
   statusRight();
-  $("status").dataset.state = "running";
-  $("status-l").textContent = "Drawing…";
+  // the game starts over, so its first points are the ones there already
   worker.postMessage(msg);
+  showCount();
+}
+
+// After points arrived or another number was asked for: how many to draw, and the status line.
+function showCount() {
+  const job = glx.job;
+  job.total = job.short ? Math.min(glx.made, state.points) : state.points;
+  glx.count = Math.min(glx.made, state.points);
+  const done = glx.count >= job.total;
+  $("status").dataset.state = done ? "done" : "running";
+  const stuck = done && stuckText();
+  if (stuck) $("status-l").innerHTML = `<span class="warn">${stuck}</span>`;
+  else if (done && !job.total) $("status-l").textContent = "No points in this view.";
+  else $("status-l").textContent = done ? `${job.total.toLocaleString("en-US")} points${job.view ? " in view" : ""}` : glx.count ? `Drawing… ${Math.round(glx.count / job.total * 100)}%` : "Drawing…";
+  if (done) statusRight();
+  loading = !done;
   redraw();
 }
 
@@ -1554,7 +1640,7 @@ function onPoints(e) {
     gl.bindBuffer(gl.ARRAY_BUFFER, glx.prevVbo);
     gl.bufferSubData(gl.ARRAY_BUFFER, m.offset * 8, new Uint16Array(m.data, 0, m.count * 4));
     glx.prevCount = m.offset + m.count;
-    glx.prevOk = glx.prevCount >= m.total;
+    glx.prevOk = glx.prevCount >= Math.min(state.points, PREVIEW) || m.short;
     redraw();
     return;
   }
@@ -1562,17 +1648,10 @@ function onPoints(e) {
     gl.bindBuffer(gl.ARRAY_BUFFER, glx.vbo);
     gl.bufferSubData(gl.ARRAY_BUFFER, m.offset * 8, new Uint16Array(m.data, 0, m.count * 4));
   }
-  glx.count = m.offset + m.count;
-  glx.job.total = m.total;
-  const done = glx.count >= m.total;
-  $("status").dataset.state = done ? "done" : "running";
-  const stuck = done && stuckText();
-  if (stuck) $("status-l").innerHTML = `<span class="warn">${stuck}</span>`;
-  else if (done && !m.total) $("status-l").textContent = "No points in this view.";
-  else $("status-l").textContent = done ? `${m.total.toLocaleString("en-US")} points${glx.job.view ? " in view" : ""}` : `Drawing… ${Math.round(glx.count / m.total * 100)}%`;
-  if (done) { lastMs = m.ms; statusRight(); }
-  loading = !done;
-  redraw();
+  glx.made = Math.max(glx.made, m.offset + m.count);
+  glx.job.short = m.short;
+  lastMs = m.ms;
+  showCount();
 }
 
 // ---------- view size ----------

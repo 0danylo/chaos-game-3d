@@ -58,6 +58,9 @@ points a moving frame would use, compares the two, and scales the moving frames 
 brightness (within 4% in tests, 10% for the tetrahedron with outlines at x20). Glow, which
 scales to the brightest square, was 30% darker and is now within 16%.
 
+Changing the number of points keeps the ones there: fewer are the first of the same set, and more
+are added to it. Zooming in and back out also reuses points already on the graphics card.
+
 ## Zoom
 
 Zoomed in past x1.5, the points are made again for each view once it stops moving, all of them
