@@ -1472,7 +1472,7 @@ function redraw() {
 function nudge() {
   busyUntil = performance.now() + 150;
   clearTimeout(settleTimer);
-  settleTimer = setTimeout(() => { if (!pointers.size) { newViewIfNeeded(); if (!turnFrom) noteView(); } redraw(); }, 170);
+  settleTimer = setTimeout(() => { if (!pointers.size) { newViewIfNeeded(); if (!turnFrom && !(typed && typed.box === $("turn"))) noteView(); } redraw(); }, 170);
   redraw();
 }
 const isMoving = () => loading || state.spin || pointers.size > 0 || performance.now() < busyUntil;
@@ -1745,7 +1745,7 @@ function turnBy(right, down) {
 
 function syncTurn() {
   const deg = -cam.roll * 180 / Math.PI;   // clockwise
-  $("turn").value = Math.round(deg * 10) / 10 || 0;
+  put("turn", Math.round(deg * 10) / 10 || 0);
   $("turn-r").value = deg;
 }
 
@@ -1785,6 +1785,7 @@ function bindView() {
 
   square.addEventListener("wheel", (e) => {
     e.preventDefault();
+    endTyping();
     let dy = e.deltaY;
     if (e.deltaMode === 1) dy *= 16;
     else if (e.deltaMode === 2) dy *= rect().height;
@@ -1804,6 +1805,7 @@ function bindView() {
   square.addEventListener("contextmenu", (e) => e.preventDefault());
   square.addEventListener("pointerdown", (e) => {
     if (e.target.closest("button")) return;
+    endTyping();
     try { square.setPointerCapture(e.pointerId); } catch {}
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     panning = e.shiftKey || e.button === 1 || e.button === 2;
@@ -1862,7 +1864,15 @@ function bindView() {
   $("turn-r").addEventListener("input", (e) => { turnFrom = turnFrom || { ...cam }; setTurn(+e.target.value, turnFrom); });
   // Letting go where the drag began sends no "change", so the pointer is watched as well.
   for (const k of ["change", "pointerup", "pointercancel", "blur"]) $("turn-r").addEventListener(k, () => { turnFrom = null; if (viewPending) noteView(); });
-  $("turn").addEventListener("change", (e) => { const x = parseFloat(e.target.value); if (Number.isFinite(x)) setTurn(x, { ...cam }); else syncTurn(); });
+  // Typed degrees turn the view there was before the first digit, unless it has moved since.
+  let from = null, to = null, deg = null;
+  bindNumber("turn", parseFloat, -Infinity, Infinity, (x) => {
+    const still = to && cam.roll === to.roll && cam.px === to.px && cam.py === to.py;
+    if (still && x === deg) return;
+    if (!still) from = { ...cam };
+    setTurn(deg = x, from);
+    to = { ...cam };
+  }, () => { if (viewPending) noteView(); });
 }
 
 // ---------- "?" tips ----------
@@ -1938,7 +1948,7 @@ function syncUI() {
   for (const r of document.querySelectorAll('input[name="rule"]')) r.checked = r.value === state.rule;
   $("shape").value = state.shape;
   for (const k of ["mid", "faces", "center"]) { $(k).checked = state[k]; $(k).disabled = !!SOLIDS[state.shape].fixed; }
-  $("jump").value = fmtJump(state.jump);
+  put("jump", fmtJump(state.jump));
   fitJump();
   $("jump-r").value = state.jump;
   $("points").value = state.points;
@@ -1954,7 +1964,7 @@ function syncUI() {
   $("scale").value = state.scale;
   $("exposure").value = state.exposure;
   $("exposure-out").textContent = `×${state.exposure.toFixed(2)}`;
-  $("seed").value = state.seed;
+  put("seed", state.seed);
   syncTurn();
   $("rule-info").dataset.tip = ruleText();
   $("jump-info").dataset.tip = `Each step moves 1/${fmtJump(state.jump)} (${pct(1 / state.jump)}) of the way to the picked vertex.`;
@@ -1979,6 +1989,52 @@ function loadExample(i) {
   generate();
 }
 
+// ---------- number boxes ----------
+// The picture follows a number while it is typed. One that is unfinished or out of range waits
+// until the box is left or Enter is pressed; then the box shows the setting as it is used.
+let typed = null;         // the box being typed in, as { box, end }; all of it is one undo step
+let fromBox = false;      // its number is being used right now
+let typedStep = false;    // the last undo step came from it
+
+// Shows a setting in its box. The one being typed in is left alone, unless its setting was
+// changed some other way.
+function put(id, v) {
+  const box = $(id), own = typed && typed.box === box;
+  if (!own || (!fromBox && box.shown !== v)) {
+    box.value = v;
+    if (own) typed = null;
+  }
+  box.shown = v;
+}
+
+function endTyping() {
+  if (typed) typed.end();
+}
+
+function bindNumber(id, parse, lo, hi, use, done) {
+  const box = $(id);
+  const go = (x) => { fromBox = true; try { use(x); } finally { fromBox = false; } };
+  const end = () => {
+    const x = parse(box.value);
+    if (Number.isFinite(x)) go(Math.min(hi, Math.max(lo, x)));
+    typed = null;
+    typedStep = false;
+    box.value = box.shown;
+    fitJump();
+    if (done) done();
+  };
+  box.addEventListener("input", () => {
+    if (!typed || typed.box !== box) { typed = { box, end }; typedStep = false; }
+    const x = parse(box.value);
+    if (x >= lo && x <= hi) go(x);
+  });
+  for (const k of ["change", "blur"]) box.addEventListener(k, () => { if (typed && typed.box === box) end(); });
+}
+
+const toInt = (v) => parseInt(v, 10);
+// sets state[key], and draws only if that changes it
+const setter = (key, shapeChange) => (x) => { if (x !== state[key]) { state[key] = x; changed(shapeChange); } };
+
 // ---------- undo ----------
 // Ctrl+Z (Cmd+Z on a Mac) undoes the last change of settings or of the view, Ctrl+Shift+Z or
 // Ctrl+Y redoes it. A drag, a burst of scrolling or a key press is one view change; changes to
@@ -1993,7 +2049,8 @@ function pushStep(after, sig, merge) {
   const H = undoLog, t = performance.now(), top = H.past[H.past.length - 1];
   if (top && sig && sig === H.sig && t - H.at < merge) {
     top.after = after;
-    if (!changedKeys(top.before.s, after.s).length && sameCam(top.before.cam, after.cam)) H.past.pop();
+    // nothing left of that step: the next change is a new one
+    if (!changedKeys(top.before.s, after.s).length && sameCam(top.before.cam, after.cam)) { H.past.pop(); sig = ""; }
   } else {
     H.past.push({ before: H.last, after });
     if (H.past.length > 300) H.past.shift();
@@ -2008,7 +2065,8 @@ function noteChange() {
   if (!H.last) { H.last = snap(); return; }
   const now = JSON.parse(JSON.stringify(state)), keys = changedKeys(H.last.s, now);
   if (!keys.length) return;
-  pushStep({ s: now, cam: { ...H.last.cam } }, keys.filter((k) => k !== "example").sort().join(), 1000);
+  pushStep({ s: now, cam: { ...H.last.cam } }, keys.filter((k) => k !== "example").sort().join(), typedStep ? Infinity : 1000);
+  typedStep = fromBox;
   writeLink();
 }
 
@@ -2060,14 +2118,11 @@ function redo() {
 }
 
 function bindUndo() {
-  // A number box being typed in keeps its own undo until the number is entered.
-  const typing = new Set();
-  document.addEventListener("input", (e) => { if (e.target.type === "number") typing.add(e.target); });
-  document.addEventListener("change", (e) => typing.delete(e.target));
+  // A number box being typed in keeps its own undo until it is left or Enter is pressed.
   document.addEventListener("keydown", (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     const k = e.key.toLowerCase(), back = k === "z" && !e.shiftKey, ahead = (k === "z" && e.shiftKey) || (k === "y" && !e.shiftKey);
-    if ((!back && !ahead) || typing.has(document.activeElement)) return;
+    if ((!back && !ahead) || typed) return;
     e.preventDefault();
     if (back) undo(); else redo();
   });
@@ -2173,12 +2228,12 @@ function init() {
   for (const r of document.querySelectorAll('input[name="rule"]')) r.addEventListener("change", () => { state.rule = r.value; changed(true); });
   $("shape").addEventListener("change", (e) => { state.shape = e.target.value; Object.assign(state, extrasOf(state)); changed(true); });
   for (const k of ["mid", "faces", "center"]) $(k).addEventListener("change", (e) => { state[k] = e.target.checked; changed(true); });
-  const setJump = (v) => { const x = parseFloat(v); if (Number.isFinite(x)) { state.jump = Math.min(10, Math.max(1.01, x)); changed(true); } };
-  $("jump-r").addEventListener("input", (e) => setJump(e.target.value));
-  $("jump").addEventListener("change", (e) => setJump(e.target.value));
+  const setJump = setter("jump", true);
+  $("jump-r").addEventListener("input", (e) => setJump(parseFloat(e.target.value)));
+  bindNumber("jump", parseFloat, 1.01, 10, setJump);
   $("jump").addEventListener("input", fitJump);
   $("points").addEventListener("change", (e) => { state.points = +e.target.value; changed(false); });
-  $("seed").addEventListener("change", (e) => { const x = parseInt(e.target.value, 10); if (Number.isFinite(x)) { state.seed = Math.max(0, x); changed(false); } else syncUI(); });
+  bindNumber("seed", toInt, 0, Infinity, setter("seed", false));
   $("reseed").addEventListener("click", () => { state.seed = Math.floor(Math.random() * 1e6); changed(false); });
   $("color").addEventListener("change", (e) => { state.color = e.target.value; noteChange(); syncUI(); redraw(); });
   $("look").addEventListener("change", (e) => { state.look = e.target.value; noteChange(); syncUI(); redraw(); renderThumbs(); });
