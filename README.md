@@ -35,6 +35,9 @@ is https://github.com/0danylo/chaos-game.
   (up to x1,000,000), arrows, +, − and 0 on the keyboard. The shape's center stays within 0.2 of
   the view's middle (1 is the edge); zoomed in, it may go as far as keeps the shape over the
   middle, so it never moves off screen. Spin is off at first.
+- **Rotation:** turns the picture about the middle of the view, by a slider, typed degrees
+  (clockwise), or twisting two fingers, which starts after 15 degrees so that a plain pinch does
+  not turn it. Drags and arrow keys still turn the shape the way they point on the screen.
 - **Seed:** the random seed, typed in or replaced with a random one by New seed.
 - **Undo:** Ctrl+Z (Cmd+Z on a Mac) undoes the last change of settings or of the view,
   Ctrl+Shift+Z or Ctrl+Y redoes it. A drag, a burst of scrolling, a key press, Reset view or
@@ -47,7 +50,7 @@ is https://github.com/0danylo/chaos-game.
   for drawing `look` (dots or glow), `points`, `color` (white or vertex), `res` (200 to 3000),
   `scale` (linear or log), `exposure` (0.25 to 6), and `spin`, `edges`, `depth`, `outline` (0 or
   1). Anything left out or unreadable keeps its usual value. The address the page writes has the
-  shape and the seed, and drawing settings only when changed; it leaves out the view.
+  shape and the seed, and drawing settings only when changed; of the view it has only the rotation (`roll`).
 
 ## Drawing
 

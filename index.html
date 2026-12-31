@@ -331,6 +331,11 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; width: 15px; he
         <input type="range" id="exposure" min="0.25" max="6" step="0.05">
         <span class="readout" id="exposure-out"></span>
       </div>
+      <div class="line">
+        <label for="turn">Rotation</label>
+        <input type="range" id="turn-r" min="-180" max="180" step="1" aria-label="Rotation, degrees clockwise">
+        <input type="number" id="turn" min="-180" max="180" step="1" aria-label="Rotation, degrees clockwise">
+      </div>
       <div class="line seed">
         <label for="seed">Seed</label>
         <input type="number" id="seed" min="0" step="1">
@@ -896,7 +901,7 @@ function matrices(radius, c) {
   const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
   const d = radius / Math.sin(FOV / 2) * 1.04;
   // turn about the vertical axis, then tilt toward the viewer, then turn about the line of
-  // sight (only links from the home page do that), then step back
+  // sight, then step back
   const rot = new Float64Array([cy, sp * sy, -cp * sy, 0, 0, cp, sp, 0, sy, -sp * cy, cp * cy, 0, 0, 0, -d, 1]);
   if (c.roll) {
     const cr = Math.cos(c.roll), sr = Math.sin(c.roll);
@@ -1461,7 +1466,7 @@ function redraw() {
 function nudge() {
   busyUntil = performance.now() + 150;
   clearTimeout(settleTimer);
-  settleTimer = setTimeout(() => { if (!pointers.size) { newViewIfNeeded(); noteView(); } redraw(); }, 170);
+  settleTimer = setTimeout(() => { if (!pointers.size) { newViewIfNeeded(); if (!turnFrom) noteView(); } redraw(); }, 170);
   redraw();
 }
 const isMoving = () => loading || state.spin || pointers.size > 0 || performance.now() < busyUntil;
@@ -1706,6 +1711,7 @@ function watchSize() {
 const square = $("square");
 const pointers = new Map();
 const MAX_ZOOM = 1e6;
+let turnFrom = null;   // the view a drag of the rotation slider started from; the drag is one undo step
 const clampZoom = (z) => Math.min(MAX_ZOOM, Math.max(0.5, z));
 
 // How far the shape's center may be from the view's center (1 is the edge): 0.2 at first,
@@ -1714,6 +1720,29 @@ const clampZoom = (z) => Math.min(MAX_ZOOM, Math.max(0.5, z));
 // be zoomed into.
 const panLimit = (z) => Math.max(0.2, 0.93 * z - 0.73);
 
+// The picture turned about the point at (nx, ny) on the screen, from -1 to 1: `roll` is the new
+// angle about the line of sight, counterclockwise in radians, and `from` the view it turns.
+function rollTo(roll, nx = 0, ny = 0, from = cam) {
+  const c = Math.cos(roll - from.roll), s = Math.sin(roll - from.roll), x = from.px - nx, y = from.py - ny;
+  cam.px = nx + c * x - s * y;
+  cam.py = ny + s * x + c * y;
+  cam.roll = Math.abs(roll) > Math.PI ? roll - 2 * Math.PI * Math.round(roll / (2 * Math.PI)) : roll;
+  writeLink();
+}
+
+// turns the shape by a move across the screen (right and down), however the picture is turned
+function turnBy(right, down) {
+  const c = Math.cos(cam.roll), s = Math.sin(cam.roll);
+  cam.yaw += c * right - s * down;
+  cam.pitch = Math.max(-1.55, Math.min(1.55, cam.pitch + s * right + c * down));
+}
+
+function syncTurn() {
+  const deg = -cam.roll * 180 / Math.PI;   // clockwise
+  $("turn").value = Math.round(deg * 10) / 10 || 0;
+  $("turn-r").value = deg;
+}
+
 function moved() {
   viewPending = true;
   const lim = panLimit(cam.zoom);
@@ -1721,6 +1750,7 @@ function moved() {
   cam.py = Math.max(-lim, Math.min(lim, cam.py));
   $("view-reset").hidden = false;
   statusRight();
+  syncTurn();
   nudge();
 }
 
@@ -1738,6 +1768,8 @@ function resetView() {
   Object.assign(cam, HOME);
   $("view-reset").hidden = true;
   statusRight();
+  syncTurn();
+  writeLink();
   nudge();
 }
 
@@ -1753,11 +1785,15 @@ function bindView() {
     zoomAt(...ndc(e.clientX, e.clientY), Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.002)));
   }, { passive: false });
 
-  // One pointer turns the shape (or moves it with shift or the right button); two move and pinch.
-  let panning = false;
+  // One pointer turns the shape (or moves it with shift or the right button); two move, pinch and
+  // turn the picture. That last one starts once the line through them has turned by TWIST, so a
+  // plain pinch does not turn it.
+  const TWIST = 15 * Math.PI / 180;
+  let panning = false, twist = 0;
   const info = () => {
     const p = [...pointers.values()].slice(0, 2);
-    return { x: p.reduce((t, q) => t + q.x, 0) / p.length, y: p.reduce((t, q) => t + q.y, 0) / p.length, dist: p.length > 1 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0 };
+    const dx = p.length > 1 ? p[1].x - p[0].x : 0, dy = p.length > 1 ? p[1].y - p[0].y : 0;
+    return { x: p.reduce((t, q) => t + q.x, 0) / p.length, y: p.reduce((t, q) => t + q.y, 0) / p.length, dist: Math.hypot(dx, dy), angle: Math.atan2(-dy, dx) };
   };
   square.addEventListener("contextmenu", (e) => e.preventDefault());
   square.addEventListener("pointerdown", (e) => {
@@ -1765,6 +1801,7 @@ function bindView() {
     try { square.setPointerCapture(e.pointerId); } catch {}
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     panning = e.shiftKey || e.button === 1 || e.button === 2;
+    twist = 0;
     square.classList.add("dragging");
   });
   square.addEventListener("pointermove", (e) => {
@@ -1775,19 +1812,25 @@ function bindView() {
     if (pointers.size > 1) {
       const [ax, ay] = ndc(a.x, a.y), [bx, by] = ndc(b.x, b.y);
       cam.px += bx - ax; cam.py += by - ay;
-      if (a.dist > 0 && b.dist > 0) { zoomAt(bx, by, b.dist / a.dist); return; }
+      if (a.dist > 0 && b.dist > 0) {
+        const d = b.angle - a.angle, swing = d - 2 * Math.PI * Math.round(d / (2 * Math.PI));
+        if (Math.abs(twist) >= TWIST) { if (swing) rollTo(cam.roll + swing, bx, by); }
+        else twist += swing;
+        zoomAt(bx, by, b.dist / a.dist);
+        return;
+      }
     } else if (panning) {
       cam.px += (b.x - a.x) / r.width * 2;
       cam.py -= (b.y - a.y) / r.height * 2;
     } else {
       // a drag across the whole view turns it about 1.4 times
-      cam.yaw += (b.x - a.x) / r.width * 9;
-      cam.pitch = Math.max(-1.55, Math.min(1.55, cam.pitch + (b.y - a.y) / r.height * 9));
+      turnBy((b.x - a.x) / r.width * 9, (b.y - a.y) / r.height * 9);
     }
     moved();
   });
   const end = (e) => {
     if (!pointers.delete(e.pointerId)) return;
+    twist = 0;
     if (!pointers.size) { square.classList.remove("dragging"); nudge(); }
   };
   square.addEventListener("pointerup", end);
@@ -1799,14 +1842,21 @@ function bindView() {
     if (e.key === "+" || e.key === "=") zoomAt(0, 0, 1.5);
     else if (e.key === "-" || e.key === "_") zoomAt(0, 0, 1 / 1.5);
     else if (e.key === "0") resetView();
-    else if (e.key === "ArrowLeft") { cam.yaw -= 0.15; moved(); }
-    else if (e.key === "ArrowRight") { cam.yaw += 0.15; moved(); }
-    else if (e.key === "ArrowUp") { cam.pitch = Math.max(-1.55, cam.pitch - 0.15); moved(); }
-    else if (e.key === "ArrowDown") { cam.pitch = Math.min(1.55, cam.pitch + 0.15); moved(); }
+    else if (e.key === "ArrowLeft") { turnBy(-0.15, 0); moved(); }
+    else if (e.key === "ArrowRight") { turnBy(0.15, 0); moved(); }
+    else if (e.key === "ArrowUp") { turnBy(0, -0.15); moved(); }
+    else if (e.key === "ArrowDown") { turnBy(0, 0.15); moved(); }
     else return;
     e.preventDefault();
   });
   $("view-reset").addEventListener("click", resetView);
+
+  // The slider turns the view it started from, so going past an edge and back leaves it as it was.
+  const setTurn = (deg, view) => { rollTo(-deg * Math.PI / 180, 0, 0, view); moved(); };
+  $("turn-r").addEventListener("input", (e) => { turnFrom = turnFrom || { ...cam }; setTurn(+e.target.value, turnFrom); });
+  // Letting go where the drag began sends no "change", so the pointer is watched as well.
+  for (const k of ["change", "pointerup", "pointercancel", "blur"]) $("turn-r").addEventListener(k, () => { turnFrom = null; if (viewPending) noteView(); });
+  $("turn").addEventListener("change", (e) => { const x = parseFloat(e.target.value); if (Number.isFinite(x)) setTurn(x, { ...cam }); else syncTurn(); });
 }
 
 // ---------- "?" tips ----------
@@ -1899,6 +1949,7 @@ function syncUI() {
   $("exposure").value = state.exposure;
   $("exposure-out").textContent = `×${state.exposure.toFixed(2)}`;
   $("seed").value = state.seed;
+  syncTurn();
   $("rule-info").dataset.tip = ruleText();
   $("jump-info").dataset.tip = `Each step moves 1/${fmtJump(state.jump)} (${pct(1 / state.jump)}) of the way to the picked vertex.`;
   refreshTip();
@@ -2167,6 +2218,7 @@ function writeLink() {
     if (s.edges) q.set("edges", 1);
     if (!s.depth) q.set("depth", 0);
     if (s.outline) q.set("outline", 1);
+    if (cam.roll) q.set("roll", +cam.roll.toFixed(4));
     q.set("seed", s.seed);
     const url = `${location.pathname}?${q}${location.hash}`;
     if (url !== location.pathname + location.search + location.hash) history.replaceState(history.state, "", url);
@@ -2214,7 +2266,7 @@ function readLink() {
   const yaw = num("yaw", -1e3, 1e3), pitch = num("pitch", -2, 2), roll = num("roll", -1e3, 1e3);
   if (yaw !== undefined) cam.yaw = yaw;
   if (pitch !== undefined) cam.pitch = Math.max(-1.55, Math.min(1.55, pitch));
-  if (roll !== undefined) cam.roll = roll;
+  if (roll !== undefined) cam.roll = roll - 2 * Math.PI * Math.round(roll / (2 * Math.PI));
   if (yaw !== undefined || pitch !== undefined || roll !== undefined) $("view-reset").hidden = false;
   const res = num("res", RES_MIN, RES_MAX);
   return Number.isInteger(res) ? res : undefined;
