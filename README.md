@@ -38,6 +38,8 @@ is https://github.com/0danylo/chaos-game.
 - **Rotation:** turns the picture about the middle of the view, by a slider, typed degrees
   (clockwise), or twisting two fingers, which starts after 15 degrees so that a plain pinch does
   not turn it. Drags and arrow keys still turn the shape the way they point on the screen.
+- **Typing on a phone:** the picture is held at the top of the page, except while a number is typed,
+  when it would cover the box. Return or touching a slider closes the keyboard.
 - **Seed:** the random seed, typed in or replaced with a random one by New seed.
 - **Undo:** Ctrl+Z (Cmd+Z on a Mac) undoes the last change of settings or of the view,
   Ctrl+Shift+Z or Ctrl+Y redoes it. A drag, a burst of scrolling, a key press, Reset view or
