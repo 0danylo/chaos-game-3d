@@ -40,8 +40,9 @@ is https://github.com/0danylo/chaos-game.
   not turn it. Drags and arrow keys still turn the shape the way they point on the screen.
 - **Typing a number:** the picture follows each digit. An unfinished number or one out of range
   waits until Enter is pressed or the box is left. However long it takes, it is one undo step.
-- **Typing on a phone:** the picture is held at the top of the page, except while a number is typed,
-  when it would cover the box. Return or touching a slider closes the keyboard.
+- **Typing on a phone:** the picture is held at the top of the page. While a number is typed it is
+  small, so the box fits between it and the keyboard; on a phone held sideways only the box does.
+  Return or touching a slider closes the keyboard.
 - **Seed:** the random seed, typed in or replaced with a random one by New seed.
 - **Undo:** Ctrl+Z (Cmd+Z on a Mac) undoes the last change of settings or of the view,
   Ctrl+Shift+Z or Ctrl+Y redoes it. A drag, a burst of scrolling, a key press, Reset view or
