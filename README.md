@@ -6,11 +6,14 @@ is https://github.com/0danylo/chaos-game.
 
 `index.html` is the whole page; open it directly, no server needed. It requires WebGL 2.
 
-- **Shapes:** tetrahedron, cube, octahedron, dodecahedron and icosahedron, with extra points at
-  edge midpoints, face centers or the center. Each move goes 1/jump of the way. A cube with edge
+- **Shapes:** tetrahedron, cube, octahedron, dodecahedron, icosahedron, square pyramid,
+  cuboctahedron, truncated tetrahedron, truncated cube and icosidodecahedron, with extra points at
+  edge midpoints, face centers or the center. The Mosely snowflake is a cube cut into 27 without
+  its 8 corners: a fixed set of 19 points, so it takes no extra ones. Each move goes 1/jump of the way. A cube with edge
   midpoints at jump 1.5 is the Menger sponge. The icosahedron flake's jump is the golden ratio and
   the dodecahedron flake's 1 / (1 - 1 / (2 + golden ratio)), not rounded; a link that gives one of
-  them rounded (like 1.618) opens the example. A typed jump keeps every digit. Its box is wider
+  them rounded (like 1.618) opens the example. The truncated cube's (2 - 1/sqrt(2)) and the
+  icosidodecahedron's (golden ratio squared over 2) are exact too. A typed jump keeps every digit. Its box is wider
   than the others, always shows its arrows, and widens for up to 10 decimals; the arrows step by
   0.0001.
 - **Rules:** any vertex, no repeats, or no neighbors (never a vertex at the shortest distance from
@@ -37,7 +40,8 @@ is https://github.com/0danylo/chaos-game.
   Ctrl+Shift+Z or Ctrl+Y redoes it. A drag, a burst of scrolling, a key press, Reset view or
   dragging a slider is one change. Spin is not undone.
 - **Links:** the address follows the settings as they change, so it can be shared or bookmarked,
-  and settings can be given in it, as the Home page does when you click its picture. Keys: `shape`, `mid`, `faces`, `center` (0 or 1), `rule` (any,
+  and settings can be given in it, as the Home page does when you click its picture. Keys: `shape` (the solid's name in one
+  lowercase word, `pyramid` for the square pyramid and `mosely` for the Mosely snowflake), `mid`, `faces`, `center` (0 or 1), `rule` (any,
   norepeat or noneighbor), `jump`, `seed`, the angles `yaw`, `pitch` and `roll` in radians (turn
   about the vertical axis, then tilt toward the viewer, then turn about the line of sight), and
   for drawing `look` (dots or glow), `points`, `color` (white or vertex), `res` (200 to 3000),

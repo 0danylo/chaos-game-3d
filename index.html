@@ -138,6 +138,7 @@ input[type="number"], select {
 select { font-family: var(--sans); font-size: 13.5px; }
 input[type="checkbox"] { accent-color: var(--accent); margin: 0; width: 15px; height: 15px; }
 .check { display: flex; align-items: center; gap: 8px; font-weight: 400; cursor: pointer; }
+.check:has(:disabled) { opacity: 0.45; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .segmented { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
@@ -249,11 +250,17 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; width: 15px; he
       <div class="line">
         <label for="shape">Solid</label>
         <select id="shape" style="grid-column: span 2">
-          <option value="tetrahedron">Tetrahedron (4 corners)</option>
-          <option value="cube">Cube (8 corners)</option>
-          <option value="octahedron">Octahedron (6 corners)</option>
-          <option value="dodecahedron">Dodecahedron (20 corners)</option>
-          <option value="icosahedron">Icosahedron (12 corners)</option>
+          <option value="tetrahedron">Tetrahedron (4)</option>
+          <option value="cube">Cube (8)</option>
+          <option value="octahedron">Octahedron (6)</option>
+          <option value="dodecahedron">Dodecahedron (20)</option>
+          <option value="icosahedron">Icosahedron (12)</option>
+          <option value="pyramid">Square pyramid (5)</option>
+          <option value="cuboctahedron">Cuboctahedron (12)</option>
+          <option value="truncatedtetrahedron">Truncated tetrahedron (12)</option>
+          <option value="truncatedcube">Truncated cube (24)</option>
+          <option value="icosidodecahedron">Icosidodecahedron (30)</option>
+          <option value="mosely">Mosely snowflake (19)</option>
         </select>
       </div>
       <div class="line jump">
@@ -714,22 +721,6 @@ const signs = (pts) => {
 };
 const cyclic = (p) => [p, [p[1], p[2], p[0]], [p[2], p[0], p[1]]];
 
-// standing on a face, one corner up
-const TETRA = [[0, 1, 0], [Math.sqrt(8 / 9), -1 / 3, 0], [-Math.sqrt(2 / 9), -1 / 3, Math.sqrt(2 / 3)], [-Math.sqrt(2 / 9), -1 / 3, -Math.sqrt(2 / 3)]];
-const CUBE = signs([[1, 1, 1]]);
-const OCTA = signs(cyclic([1, 0, 0]));
-const ICOSA = signs(cyclic([0, 1, PHI]));
-const DODECA = signs([[1, 1, 1], ...cyclic([0, 1 / PHI, PHI])]);
-
-// Corners, and directions to the face centers (the corners of the dual solid).
-const SOLIDS = {
-  tetrahedron: { name: "Tetrahedron", v: TETRA, faces: TETRA.map((p) => p.map((x) => -x)) },
-  cube: { name: "Cube", v: CUBE, faces: OCTA },
-  octahedron: { name: "Octahedron", v: OCTA, faces: CUBE },
-  dodecahedron: { name: "Dodecahedron", v: DODECA, faces: ICOSA },
-  icosahedron: { name: "Icosahedron", v: ICOSA, faces: DODECA },
-};
-
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
@@ -741,12 +732,46 @@ function closestPairs(pts) {
   for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) if (dist(pts[i], pts[j]) < best * (1 + 1e-6)) pairs.push([i, j]);
   return pairs;
 }
+const middle = (a, b) => a.map((x, k) => (x + b[k]) / 2);
+// the middles of a solid's edges
+const middles = (pts) => closestPairs(pts).map(([i, j]) => middle(pts[i], pts[j]));
+
+// standing on a face, one corner up
+const TETRA = [[0, 1, 0], [Math.sqrt(8 / 9), -1 / 3, 0], [-Math.sqrt(2 / 9), -1 / 3, Math.sqrt(2 / 3)], [-Math.sqrt(2 / 9), -1 / 3, -Math.sqrt(2 / 3)]];
+const CUBE = signs([[1, 1, 1]]);
+const OCTA = signs(cyclic([1, 0, 0]));
+const ICOSA = signs(cyclic([0, 1, PHI]));
+const DODECA = signs([[1, 1, 1], ...cyclic([0, 1 / PHI, PHI])]);
+
+const minus = (pts) => pts.map((p) => p.map((x) => -x || 0));
+// all edges the same length, the middle a quarter of the way up as in the tetrahedron
+const HALF = Math.SQRT1_2;
+const PYRAMID = [[0, 0.75, 0], [HALF, -0.25, HALF], [HALF, -0.25, -HALF], [-HALF, -0.25, -HALF], [-HALF, -0.25, HALF]];
+// turned to show its holes: the ones with an even number of minus signs
+const TRUNC_TETRA = signs(cyclic([3, 1, 1])).filter((p) => p[0] * p[1] * p[2] > 0);
+
+// Corners, and directions to the face centers. Those marked `fixed` take no extra points, and
+// `frame` is the solid whose edges to show in place of their own.
+const SOLIDS = {
+  tetrahedron: { name: "Tetrahedron", v: TETRA, faces: minus(TETRA) },
+  cube: { name: "Cube", v: CUBE, faces: OCTA },
+  octahedron: { name: "Octahedron", v: OCTA, faces: CUBE },
+  dodecahedron: { name: "Dodecahedron", v: DODECA, faces: ICOSA },
+  icosahedron: { name: "Icosahedron", v: ICOSA, faces: DODECA },
+  pyramid: { name: "Square pyramid", v: PYRAMID, faces: [[0, -1, 0], [1, HALF, 0], [-1, HALF, 0], [0, HALF, 1], [0, HALF, -1]] },
+  cuboctahedron: { name: "Cuboctahedron", v: middles(CUBE), faces: [...CUBE, ...OCTA] },
+  truncatedtetrahedron: { name: "Truncated tetrahedron", v: TRUNC_TETRA, faces: CUBE },
+  truncatedcube: { name: "Truncated cube", v: signs(cyclic([Math.SQRT2 - 1, 1, 1])), faces: [...CUBE, ...OCTA] },
+  icosidodecahedron: { name: "Icosidodecahedron", v: middles(ICOSA), faces: [...ICOSA, ...DODECA] },
+  // a cube cut into 27, without its 8 corners
+  mosely: { name: "Mosely snowflake", v: [...middles(CUBE), ...OCTA, [0, 0, 0]], faces: [], fixed: true, frame: CUBE },
+};
 
 function shapeOf(s) {
-  const solid = SOLIDS[s.shape], base = solid.v;
-  const edges = closestPairs(base);
+  const solid = SOLIDS[s.shape], base = solid.v, frame = solid.frame || base;
+  const edges = closestPairs(frame);
   const v = base.map((p) => p.slice());
-  if (s.mid) for (const [i, j] of edges) v.push(base[i].map((x, k) => (x + base[j][k]) / 2));
+  if (s.mid) for (const [i, j] of edges) v.push(middle(base[i], base[j]));
   if (s.faces) {
     for (const d of solid.faces) {
       const top = Math.max(...base.map((p) => dot(p, d)));
@@ -761,7 +786,7 @@ function shapeOf(s) {
   for (const [i, j] of closestPairs(v)) adj[i * V + j] = adj[j * V + i] = 1;
   const R = Math.max(...v.flat().map(Math.abs));            // half the side of the bounding cube
   const radius = Math.max(...v.map((p) => Math.hypot(...p))) / R;   // in those units
-  return { v, V, base, edges, adj, R, radius };
+  return { v, V, frame, edges, adj, R, radius };
 }
 
 // The fractal's dimension: log(number of copies) / log(1 / scale). With a rule, the number
@@ -799,8 +824,9 @@ function dotPart(width, n, k, dim, zj, zc) {
   return Math.min(8, Math.max(full, dotRaw(width, k, dim, zj, zc) * cover));
 }
 
+const MAX_V = 128;   // the most is 123, an icosidodecahedron with every extra point
 function vertexColors(V) {
-  const out = new Float32Array(64 * 3);
+  const out = new Float32Array(MAX_V * 3);
   for (let i = 0; i < V; i++) {
     const h = i / V * 6, x = 1 - Math.abs((h % 2) - 1);
     const [R, G, B] = h < 1 ? [1, x, 0] : h < 2 ? [x, 1, 0] : h < 3 ? [0, 1, x] : h < 4 ? [0, x, 1] : h < 5 ? [x, 0, 1] : [1, 0, x];
@@ -823,8 +849,16 @@ const EXAMPLES = [
   { shape: "cube", rule: "noneighbor", jump: 2 },
   { shape: "icosahedron", rule: "noneighbor", jump: 1.8 },
   { shape: "cube", mid: true, rule: "norepeat", jump: 1.5 },
+  { name: "Square pyramid", shape: "pyramid", jump: 2 },
+  { name: "Mosely snowflake", shape: "mosely", jump: 1.5 },
+  { name: "Cuboctahedron flake", shape: "cuboctahedron", jump: 1.5 },
+  { name: "Truncated tetrahedron flake", shape: "truncatedtetrahedron", jump: 1.5 },
+  { name: "Truncated cube flake", shape: "truncatedcube", jump: 2 - Math.SQRT1_2 },
+  { name: "Icosidodecahedron flake", shape: "icosidodecahedron", jump: PHI * PHI / 2 },
 ];
 
+// the extra points of a setting; none for a fixed set of points
+const extrasOf = (e) => Object.fromEntries(["mid", "faces", "center"].map((k) => [k, !!e[k] && !SOLIDS[e.shape].fixed]));
 const RULE_NAMES = { any: "", norepeat: "no repeats", noneighbor: "no neighbors" };
 function exampleName(e) {
   if (e.name) return e.name;
@@ -833,7 +867,7 @@ function exampleName(e) {
     .filter(Boolean).join(" · ");
 }
 
-const settingsOf = (e) => ({ shape: e.shape, mid: !!e.mid, faces: !!e.faces, center: !!e.center, rule: e.rule || "any", jump: e.jump });
+const settingsOf = (e) => ({ shape: e.shape, ...extrasOf(e), rule: e.rule || "any", jump: e.jump });
 
 const state = Object.assign(settingsOf(EXAMPLES[0]), {
   example: 0, points: matchMedia("(pointer: coarse)").matches ? 5000000 : 10000000, res: 1000,
@@ -924,7 +958,7 @@ uniform mat4 u_mvp;     // from the box to the screen, zoom included
 uniform vec4 u_depth;   // from the box to the distance from the eye
 uniform float u_near, u_span, u_fade, u_gain, u_size;
 uniform bool u_color;
-uniform vec3 u_colors[64];
+uniform vec3 u_colors[128];
 out vec4 v_c;
 void main() {
   vec4 p = vec4(a_pos, 1.0);
@@ -1492,7 +1526,7 @@ function generate() {
   // the edges of the solid itself, in the same units as the points
   const lines = new Float32Array(current.edges.length * 6);
   current.edges.forEach(([i, j], k) => {
-    for (let a = 0; a < 3; a++) { lines[k * 6 + a] = current.base[i][a] / current.R; lines[k * 6 + 3 + a] = current.base[j][a] / current.R; }
+    for (let a = 0; a < 3; a++) { lines[k * 6 + a] = current.frame[i][a] / current.R; lines[k * 6 + 3 + a] = current.frame[j][a] / current.R; }
   });
   gl.bindBuffer(gl.ARRAY_BUFFER, glx.lineVbo);
   gl.bufferData(gl.ARRAY_BUFFER, lines, gl.STATIC_DRAW);
@@ -1847,9 +1881,7 @@ function syncUI() {
   writeLink();
   for (const r of document.querySelectorAll('input[name="rule"]')) r.checked = r.value === state.rule;
   $("shape").value = state.shape;
-  $("mid").checked = state.mid;
-  $("faces").checked = state.faces;
-  $("center").checked = state.center;
+  for (const k of ["mid", "faces", "center"]) { $(k).checked = state[k]; $(k).disabled = !!SOLIDS[state.shape].fixed; }
   $("jump").value = fmtJump(state.jump);
   fitJump();
   $("jump-r").value = state.jump;
@@ -2059,7 +2091,7 @@ function init() {
   worker.onmessage = onPoints;
 
   for (const r of document.querySelectorAll('input[name="rule"]')) r.addEventListener("change", () => { state.rule = r.value; changed(true); });
-  $("shape").addEventListener("change", (e) => { state.shape = e.target.value; changed(true); });
+  $("shape").addEventListener("change", (e) => { state.shape = e.target.value; Object.assign(state, extrasOf(state)); changed(true); });
   for (const k of ["mid", "faces", "center"]) $(k).addEventListener("change", (e) => { state[k] = e.target.checked; changed(true); });
   const setJump = (v) => { const x = parseFloat(v); if (Number.isFinite(x)) { state.jump = Math.min(10, Math.max(1.01, x)); changed(true); } };
   $("jump-r").addEventListener("input", (e) => setJump(e.target.value));
@@ -2160,6 +2192,7 @@ function readLink() {
   if (Object.keys(set).length) {
     const base = settingsOf({ shape: "tetrahedron", jump: 2 });
     Object.assign(state, base, set, { example: null });
+    Object.assign(state, extrasOf(state));
     // the name of an example whose settings these are
     // a jump matches when it is the example's rounded to as many decimals as the link gives
     const decimals = (String(q.get("jump")).split(".")[1] || "").length;
